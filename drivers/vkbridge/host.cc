@@ -162,7 +162,7 @@ static MemConfig probePhysical(VkPhysicalDevice pd) {
 //    when a shader emits two OpExecutionModeId FPFastMathDefault entries (fp16 + fp32), which Mesa Zink
 //    does whenever VK_KHR_shader_float_controls2 is exposed.
 // 2. PowerVR DXT 26.1@6967606 aborts in vkCreateGraphicsPipelines when compiling multisample
-//    OpColorAttachmentReadEXT + SampleId shaders (VK_EXT_shader_tile_image), as documented in iDroid.
+//    OpColorAttachmentReadEXT + SampleId shaders (VK_EXT_shader_tile_image).
 static bool hideDeviceExtension(VkPhysicalDevice gpu, const char* name) {
     if (!gpu || !name) return false;
     if (probePhysical(gpu).vendorID != 0x1010) return false;
@@ -425,7 +425,9 @@ struct Wire : Cursor {
         int f = fcntl(a.pages->fd, F_DUPFD_CLOEXEC, 3);
         if (f < 0) return VK_ERROR_TOO_MANY_OBJECTS;
         void* p = nullptr;
-        auto r = vkMapMemory(d, mem, off, size, flags, &p);
+        // Map the whole direct allocation on the host so atom-aligned flush/invalidate ranges stay inside the mapped span.
+        auto r = a.direct() ? vkMapMemory(d, mem, 0, VK_WHOLE_SIZE, flags, &p)
+                            : vkMapMemory(d, mem, off, size, flags, &p);
         if (r || !reply.put(f)) {
             close(f);
             if (!r) vkUnmapMemory(d, mem);

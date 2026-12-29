@@ -149,6 +149,7 @@ static const u32 sh_frag_mediump[] = {
     0x0003003e,0x00000029,0x00000032,0x000100fd,0x00010038
 };
 
+#if !defined(GUEST_MODE)
 static size_t strip_relaxed(const u32* src, size_t words, u32* dst) {
     memcpy(dst, src, 5 * 4);
     size_t out = 5, i = 5;
@@ -165,6 +166,7 @@ static size_t strip_relaxed(const u32* src, size_t words, u32* dst) {
     }
     return out;
 }
+#endif
 
 static VkInstance inst;
 static VkDevice dev;
