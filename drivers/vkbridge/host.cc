@@ -69,8 +69,10 @@ struct MemConfig {
     uint32_t nativeCoherent = UINT32_MAX;
     uint32_t directCached = UINT32_MAX;
     uint32_t directCoherent = UINT32_MAX;
+    VkDeviceSize atomSize = 64;
     DirectMode directMode = DirectMode::None;
     bool cachedIsDeviceLocal = false;
+    bool cachedIsCoherent = false;
 };
 
 static std::mutex configLock;
@@ -104,6 +106,9 @@ static MemConfig probePhysical(VkPhysicalDevice pd) {
                 cfg.nativeCoherent = i;
             }
         }
+    }
+    if (cfg.nativeCached != UINT32_MAX) {
+        cfg.cachedIsCoherent = ((cfg.coherentMask >> cfg.nativeCached) & 1u) != 0;
     }
     uint32_t ec = 0;
     vkEnumerateDeviceExtensionProperties(pd, nullptr, &ec, nullptr);
@@ -140,22 +145,29 @@ static MemConfig probePhysical(VkPhysicalDevice pd) {
     VkPhysicalDeviceProperties props{};
     vkGetPhysicalDeviceProperties(pd, &props);
     cfg.vendorID = props.vendorID;
-    LOG("GPU %s api=%u.%u.%u memTypes=%u cached=%u coherent=%u direct=%d",
-        props.deviceName, VK_VERSION_MAJOR(props.apiVersion), VK_VERSION_MINOR(props.apiVersion),
-        VK_VERSION_PATCH(props.apiVersion), cfg.nativeCount, cfg.nativeCached, cfg.nativeCoherent,
-        int(cfg.directMode));
+    if (props.limits.nonCoherentAtomSize > 0) cfg.atomSize = props.limits.nonCoherentAtomSize;
+    LOG("GPU %s (vendor=0x%x driver=0x%x) api=%u.%u.%u memTypes=%u cached=%u(coh=%d) coherent=%u direct=%d atom=%llu",
+        props.deviceName, props.vendorID, props.driverVersion,
+        VK_VERSION_MAJOR(props.apiVersion), VK_VERSION_MINOR(props.apiVersion),
+        VK_VERSION_PATCH(props.apiVersion), cfg.nativeCount, cfg.nativeCached, int(cfg.cachedIsCoherent),
+        cfg.nativeCoherent, int(cfg.directMode), (unsigned long long)cfg.atomSize);
 
     std::lock_guard g(configLock);
     physConfigs[pd] = cfg;
     return cfg;
 }
 
-// PowerVR's SPIR-V compiler (libufwriter.so) enters an infinite loop in
-// SpvEntryPoint::replaceRef when a shader emits two OpExecutionModeId FPFastMathDefault
-// entries (fp16 + fp32), which Mesa Zink does whenever VK_KHR_shader_float_controls2 is exposed.
+// PowerVR D-Series workarounds (vendorID == 0x1010):
+// 1. PowerVR's SPIR-V compiler (libufwriter.so) enters an infinite loop in SpvEntryPoint::replaceRef
+//    when a shader emits two OpExecutionModeId FPFastMathDefault entries (fp16 + fp32), which Mesa Zink
+//    does whenever VK_KHR_shader_float_controls2 is exposed.
+// 2. PowerVR DXT 26.1@6967606 aborts in vkCreateGraphicsPipelines when compiling multisample
+//    OpColorAttachmentReadEXT + SampleId shaders (VK_EXT_shader_tile_image), as documented in iDroid.
 static bool hideDeviceExtension(VkPhysicalDevice gpu, const char* name) {
     if (!gpu || !name) return false;
-    return probePhysical(gpu).vendorID == 0x1010 && !strcmp(name, "VK_KHR_shader_float_controls2");
+    if (probePhysical(gpu).vendorID != 0x1010) return false;
+    return !strcmp(name, "VK_KHR_shader_float_controls2") ||
+           !strcmp(name, "VK_EXT_shader_tile_image");
 }
 static MemConfig configOf(VkDevice d) {
     std::lock_guard g(configLock);
@@ -190,14 +202,30 @@ struct Pages {
 struct Allocation {
     VkDevice device = VK_NULL_HANDLE;
     uint64_t size = 0, offset = 0, length = 0;
+    uint64_t allocBytes = 0;
+    VkDeviceSize atomSize = 64;
     uint32_t type = 0;
     bool isDirect = false;
     bool isDirectCoherent = false;
     bool isNativeCoherent = false;
+    bool backingCoherent = false;
     void* gpu = nullptr;
     std::unique_ptr<Pages> pages;
     bool direct() const { return isDirect; }
     bool automatic() const { return isDirectCoherent || (!isDirect && isNativeCoherent); }
+    VkMappedMemoryRange alignedRange(VkDeviceMemory mem) const {
+        VkDeviceSize atom = atomSize ? atomSize : 64;
+        VkDeviceSize total = allocBytes ? allocBytes : size;
+        VkDeviceSize beg = (offset / atom) * atom;
+        VkDeviceSize rawEnd = offset + length;
+        VkDeviceSize rem = rawEnd % atom;
+        VkDeviceSize end = rem ? (rawEnd + (atom - rem)) : rawEnd;
+        VkMappedMemoryRange r{VK_STRUCTURE_TYPE_MAPPED_MEMORY_RANGE};
+        r.memory = mem;
+        r.offset = beg;
+        r.size = end >= total ? VK_WHOLE_SIZE : (end - beg);
+        return r;
+    }
     void copy(bool upload, VkDeviceSize start = 0, VkDeviceSize bytes = VK_WHOLE_SIZE) {
         if (isDirect || !gpu || !pages || pages->cpu == MAP_FAILED || start >= offset + length) return;
         auto end = bytes > size - start ? size : start + bytes;
@@ -405,9 +433,10 @@ struct Wire : Cursor {
         }
         a.offset = off; a.length = size; a.gpu = p;
         if (a.isDirectCoherent) {
-            VkMappedMemoryRange range{VK_STRUCTURE_TYPE_MAPPED_MEMORY_RANGE};
-            range.memory = mem; range.offset = off; range.size = size;
-            vkInvalidateMappedMemoryRanges(d, 1, &range);
+            if (!a.backingCoherent) {
+                auto range = a.alignedRange(mem);
+                vkInvalidateMappedMemoryRanges(d, 1, &range);
+            }
         } else {
             a.copy(false);
         }
@@ -420,9 +449,10 @@ struct Wire : Cursor {
         if (it == allocations.end()) return;
         auto& a = it->second;
         if (a.isDirectCoherent && a.gpu) {
-            VkMappedMemoryRange range{VK_STRUCTURE_TYPE_MAPPED_MEMORY_RANGE};
-            range.memory = mem; range.offset = a.offset; range.size = a.length;
-            vkFlushMappedMemoryRanges(a.device, 1, &range);
+            if (!a.backingCoherent) {
+                auto range = a.alignedRange(mem);
+                vkFlushMappedMemoryRanges(a.device, 1, &range);
+            }
         } else if (a.automatic()) {
             a.copy(true);
         }
@@ -438,16 +468,25 @@ struct Wire : Cursor {
     }
     void sync(bool upload) {
         std::lock_guard guard(memoryLock);
+        VkMappedMemoryRange batch[64];
+        uint32_t nb = 0;
         for (auto& [mem, a] : allocations) {
             if (device != a.device || !a.gpu || !a.automatic()) continue;
             if (a.direct()) {
-                VkMappedMemoryRange r{VK_STRUCTURE_TYPE_MAPPED_MEMORY_RANGE};
-                r.memory = mem; r.offset = a.offset; r.size = a.length;
-                if (upload) vkFlushMappedMemoryRanges(device, 1, &r);
-                else vkInvalidateMappedMemoryRanges(device, 1, &r);
+                if (a.backingCoherent) continue;
+                batch[nb++] = a.alignedRange(mem);
+                if (nb == 64) {
+                    if (upload) vkFlushMappedMemoryRanges(device, nb, batch);
+                    else vkInvalidateMappedMemoryRanges(device, nb, batch);
+                    nb = 0;
+                }
             } else {
                 a.copy(upload);
             }
+        }
+        if (nb) {
+            if (upload) vkFlushMappedMemoryRanges(device, nb, batch);
+            else vkInvalidateMappedMemoryRanges(device, nb, batch);
         }
     }
 };
@@ -471,6 +510,11 @@ static void after(Wire&, AGetPhysicalDeviceFeatures2& a, int64_t) {
     for (auto* s = (VkBaseOutStructure*)a.pFeatures->pNext; s; s = s->pNext) {
         if ((int)s->sType == 1000528000) { // VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_FLOAT_CONTROLS_2_FEATURES_KHR
             reinterpret_cast<VkPhysicalDeviceShaderFloatControls2FeaturesKHR*>(s)->shaderFloatControls2 = VK_FALSE;
+        } else if ((int)s->sType == 1000395000) { // VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_TILE_IMAGE_FEATURES_EXT
+            auto* ti = reinterpret_cast<VkPhysicalDeviceShaderTileImageFeaturesEXT*>(s);
+            ti->shaderTileImageColorReadAccess = VK_FALSE;
+            ti->shaderTileImageDepthReadAccess = VK_FALSE;
+            ti->shaderTileImageStencilReadAccess = VK_FALSE;
         }
     }
 }
@@ -617,12 +661,15 @@ static void before(Wire& w, AAllocateMemory& a) {
     auto& v = w.created;
     v = Allocation{};
     v.size = c->allocationSize;
+    v.allocBytes = c->allocationSize;
+    v.atomSize = cfg.atomSize;
     v.type = c->memoryTypeIndex;
     v.device = w.device;
     v.isDirect = cfg.directMode != DirectMode::None &&
                  (v.type == cfg.directCached || v.type == cfg.directCoherent);
     v.isDirectCoherent = cfg.directMode != DirectMode::None && v.type == cfg.directCoherent;
     v.isNativeCoherent = v.type < cfg.nativeCount && ((cfg.coherentMask >> v.type) & 1u) != 0;
+    v.backingCoherent = cfg.cachedIsCoherent;
     if (!v.isDirect) return;
 
     v.pages = std::make_unique<Pages>();
@@ -639,6 +686,7 @@ static void before(Wire& w, AAllocateMemory& a) {
         }
         w.importedHost = {VK_STRUCTURE_TYPE_IMPORT_MEMORY_HOST_POINTER_INFO_EXT, c->pNext,
                           VK_EXTERNAL_MEMORY_HANDLE_TYPE_HOST_ALLOCATION_BIT_EXT, v.pages->cpu};
+        v.allocBytes = v.pages->size;
         c->allocationSize = v.pages->size;
         c->memoryTypeIndex = cfg.nativeCached;
         c->pNext = &w.importedHost;
@@ -657,6 +705,7 @@ static void before(Wire& w, AAllocateMemory& a) {
         w.pendingImportFd = dupFd;
         w.importedFd = {VK_STRUCTURE_TYPE_IMPORT_MEMORY_FD_INFO_KHR, c->pNext,
                         VK_EXTERNAL_MEMORY_HANDLE_TYPE_DMA_BUF_BIT_EXT, dupFd};
+        v.allocBytes = v.pages->size;
         c->allocationSize = v.pages->size;
         c->memoryTypeIndex = cfg.nativeCached;
         c->pNext = &w.importedFd;

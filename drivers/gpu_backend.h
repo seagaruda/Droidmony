@@ -29,7 +29,7 @@ inline Backend detect() noexcept {
             ssize_t n = read(f, buf, sizeof buf - 1);
             close(f);
             if (n > 0) {
-                if (strstr(buf, "android") && !access(library(Backend::Android), R_OK))
+                if ((strstr(buf, "android") || strstr(buf, "powervr")) && !access(library(Backend::Android), R_OK))
                     return Backend::Android;
                 if (strstr(buf, "mali") && !access("/dev/mali0", R_OK | W_OK) && !access(library(Backend::PanVK), R_OK))
                     return Backend::PanVK;
