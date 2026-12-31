@@ -10,8 +10,8 @@ import java.util.zip.*
  * The logs of a container as files. Those of the running start are in run/; at the next start they move to run/before.1, those from there to before.2 and so on, so that the start that went wrong can still be read after others.
  */
 object Journal {
-    /** run/NAME: the kernel's log, init, the runtime, its helper, HarmonyOS (only while Settings.JOURNAL is on, and at an orderly end), Droidmony itself (kept when the start is over). */
-    val files = listOf("kmsg", "init.log", "rt.log", "d.log", "hilog.log", "app.log")
+    /** run/NAME: the kernel's log, init, the runtime, its helper, the screen and the bridge to Android's Vulkan, HarmonyOS (only while Settings.JOURNAL is on, and at an orderly end), Droidmony itself (kept when the start is over). */
+    val files = listOf("kmsg", "init.log", "rt.log", "d.log", "gpu.log", "hilog.log", "app.log")
     const val KEEP = 8; private const val MOST = 16L shl 20; private const val REST = 2 shl 20 // a start that breaks down is tried again at once, three times
     fun folder(base: File, ago: Int) = if (ago == 0) File(base, "run") else File(base, "run/before.$ago")
     /** The earlier starts there are, by the time they ended; the latest first. */
@@ -41,5 +41,6 @@ object Journal {
         val t = File.createTempFile("log", null, c.cacheDir); try { android(t); put("now/app.log") { t.inputStream() }
             if (up) { Store.process(c, d.id, "hilog -x").let { p -> t.outputStream().use { o -> val w = Thread { try { p.inputStream.copyTo(o) } catch (e: IOException) { } }; w.start(); if (!p.waitFor(20, TimeUnit.SECONDS)) p.destroyForcibly(); w.join(1000) } }; put("now/hilog.txt") { t.inputStream() } } } finally { t.delete() }
         for (i in 0..KEEP) for (n in files) File(folder(base, i), n).let { if (it.length() > 0 && !(i == 0 && n == "app.log")) put((if (i == 0) "now" else "before.$i") + "/$n") { it.inputStream() } }
+        File(base, "root/data/log/mesa.log").let { if (it.length() > 0) put("now/mesa.log") { it.inputStream().also { i -> i.skip(maxOf(0L, it.length() - REST)) } } }
         for (f in crashes(base).take(100)) put("crashes/${f.name}") { f.inputStream() } } }
 }

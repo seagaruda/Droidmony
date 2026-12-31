@@ -12,8 +12,7 @@
 #include <atomic>
 #include "disp.h"
 #include "timeline.h"
-
-#define WARN(...) __android_log_print(ANDROID_LOG_WARN, "AndroidVk", __VA_ARGS__)
+#include "say.h"
 
 static int cacheDir = -1;
 static pthread_mutex_t cacheLock = PTHREAD_MUTEX_INITIALIZER;
@@ -39,12 +38,31 @@ static int rendererCache(int socket) {
     close(fd);
     if (n <= 0 || strcmp(name, "render_service\n")) return -1;
     pthread_mutex_lock(&cacheLock);
-    int dir = cacheDir >= 0 ? fcntl(cacheDir, F_DUPFD_CLOEXEC, 5) : -1;
+    int dir = cacheDir >= 0 ? fcntl(cacheDir, F_DUPFD_CLOEXEC, 7) : -1;
     pthread_mutex_unlock(&cacheLock);
     return dir;
 }
 
-extern "C" __attribute__((visibility("default"))) void android_vk_spawn(int s, uint64_t version) {
+// The buffers HarmonyOS draws into were made by the app. A driver that takes no dma-buf gets them from there (lent.h):
+// the worker names one by the number of its memory, `lend` (native/screen.cc) sends it.
+struct Door { int socket; int (*lend)(uint64_t, int); };
+static void* door(void* arg) {
+    Door d = *(Door*)arg;
+    free(arg);
+    for (;;) {
+        uint64_t ino = 0;
+        ssize_t n;
+        do n = recv(d.socket, &ino, sizeof ino, 0); while (n < 0 && errno == EINTR);
+        if (n != sizeof ino) break; // the worker has ended
+        d.lend(ino, d.socket);
+    }
+    close(d.socket);
+    return nullptr;
+}
+
+// The worker's files: 3 the socket of the program of HarmonyOS', 4 the cache's folder, 5 the door to the app's buffers, 6 the log
+extern "C" __attribute__((visibility("default"))) void android_vk_spawn(int s, uint64_t version, int (*lend)(uint64_t, int), int log) {
+    logFile = log;
     if (version != protocol) {
         WARN("worker not started: the container speaks version %llu of the bridge, the app %llu", (unsigned long long)version, (unsigned long long)protocol);
         return;
@@ -57,26 +75,61 @@ extern "C" __attribute__((visibility("default"))) void android_vk_spawn(int s, u
     if (snprintf(exe, sizeof exe, "%.*s/libandroidvk.so", int(slash - info.dli_fname), info.dli_fname) >= (int)sizeof exe) { WARN("worker not started: path too long"); return; }
     posix_spawn_file_actions_t actions;
     if (int e = posix_spawn_file_actions_init(&actions)) { WARN("worker not started: %s", strerror(e)); return; }
-    int source = fcntl(s, F_DUPFD_CLOEXEC, 5);
-    int r = source < 0 ? errno : posix_spawn_file_actions_adddup2(&actions, source, 3);
-    int cache = rendererCache(s);
-    if (!r && cache >= 0 && posix_spawn_file_actions_adddup2(&actions, cache, 4)) {
-        close(cache); cache = -1;
+    int pair[2] = {-1, -1};
+    if (lend && socketpair(AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC, 0, pair)) { WARN("no door for buffers: %s", strerror(errno)); pair[0] = pair[1] = -1; }
+    char arg1[] = "--fd", arg2[] = "3", argCache[] = "--cache", argBuffers[] = "--buffers", argLog[] = "--log", path[] = "PATH=/system/bin";
+    char* args[8] = {exe, arg1, arg2};
+    char* env[] = {path, nullptr};
+    int count = 3, r = 0, given[4] = {fcntl(s, F_DUPFD_CLOEXEC, 7), rendererCache(s), pair[1] < 0 ? -1 : fcntl(pair[1], F_DUPFD_CLOEXEC, 7), log < 0 ? -1 : fcntl(log, F_DUPFD_CLOEXEC, 7)};
+    char* const flags[4] = {nullptr, argCache, argBuffers, argLog};
+    if (given[0] < 0) r = errno;
+    for (int i = 0; i < 4 && !r; i++) {
+        if (given[i] < 0) continue;
+        int e = posix_spawn_file_actions_adddup2(&actions, given[i], 3 + i);
+        if (e && !i) r = e;
+        else if (!e && i) args[count++] = flags[i];
     }
     pid_t child = 0;
-    char arg1[] = "--fd", arg2[] = "3", path[] = "PATH=/system/bin";
-    char arg3[] = "--cache";
-    char* args[] = {exe, arg1, arg2, cache >= 0 ? arg3 : nullptr, nullptr};
-    char* env[] = {path, nullptr};
     if (!r) r = posix_spawn(&child, exe, &actions, nullptr, args, env);
     posix_spawn_file_actions_destroy(&actions);
-    if (source >= 0) close(source);
-    if (cache >= 0) close(cache);
+    for (int fd : given) if (fd >= 0) close(fd);
+    if (pair[1] >= 0) close(pair[1]);
+    if (pair[0] >= 0) {
+        auto* d = r ? nullptr : (Door*)malloc(sizeof(Door));
+        pthread_t t;
+        if (d) *d = {pair[0], lend};
+        if (!d || pthread_create(&t, nullptr, door, d)) { free(d); close(pair[0]); }
+        else pthread_detach(t);
+    }
     int status = 0;
     if (!r) while (waitpid(child, &status, 0) < 0 && errno == EINTR) {}
     if (r) WARN("worker %s not started: %s", exe, strerror(r));
-    else if (WIFSIGNALED(status)) WARN("worker ended by signal %d", WTERMSIG(status));
-    else if (status) WARN("worker ended with code %d", WEXITSTATUS(status));
+    else if (WIFSIGNALED(status)) WARN("worker %d ended by signal %d", child, WTERMSIG(status));
+    else if (status) WARN("worker %d ended with code %d", child, WEXITSTATUS(status));
+}
+
+// Whether Android's driver takes buffers of Android's, but no dma-bufs: 1 or 0
+extern "C" __attribute__((visibility("default"))) int android_vk_lent() {
+    VkApplicationInfo app{VK_STRUCTURE_TYPE_APPLICATION_INFO};
+    app.apiVersion = VK_API_VERSION_1_1;
+    VkInstanceCreateInfo ic{VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO};
+    ic.pApplicationInfo = &app;
+    VkInstance instance{};
+    if (vkCreateInstance(&ic, nullptr, &instance)) return 0;
+    VkPhysicalDevice gpu{};
+    uint32_t n = 1, count = 0;
+    bool buffers = false, dmabuf = false;
+    if (vkEnumeratePhysicalDevices(instance, &n, &gpu) >= 0 && n && !vkEnumerateDeviceExtensionProperties(gpu, nullptr, &count, nullptr) && count) {
+        auto* all = (VkExtensionProperties*)calloc(count, sizeof(VkExtensionProperties));
+        if (all && vkEnumerateDeviceExtensionProperties(gpu, nullptr, &count, all) >= 0)
+            for (uint32_t i = 0; i < count; i++) {
+                buffers |= !strcmp(all[i].extensionName, "VK_ANDROID_external_memory_android_hardware_buffer");
+                dmabuf |= !strcmp(all[i].extensionName, "VK_EXT_external_memory_dma_buf");
+            }
+        free(all);
+    }
+    vkDestroyInstance(instance, nullptr);
+    return buffers && !dmabuf;
 }
 
 struct AndroidDisplay : DTimeline {

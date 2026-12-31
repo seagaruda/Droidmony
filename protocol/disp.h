@@ -2,7 +2,7 @@
 #pragma once
 typedef __UINT64_TYPE__ u64; typedef __INT64_TYPE__ i64_; typedef __UINT32_TYPE__ u32; typedef __UINT8_TYPE__ u8;
 #define MSHDISP "/dev/unix/socket/mshdisp"
-enum { D_ALLOC=1, D_FREE, D_DISPLAY, D_SHOW, D_HELLO, D_VSYNC, D_DONE, D_AUDIO, D_VIDEO, D_POWER, D_CAMERA, D_MIC, D_PLAIN, D_VIBRATOR, D_LIGHT, D_SENSOR, D_WIFI, D_GPS, D_FAILED, D_VULKAN, D_PENDING };  // D_CAMERA: CMsg (cam.h); D_VIBRATOR: VibMsg (vib.h); D_SENSOR: SenCmd/SenEv (sen.h); D_WIFI: WifiCmd (wifi.h); D_GPS: GpsCmd/GpsFix (gps.h); D_VULKAN: the Android Vulkan bridge (drivers/vkbridge)
+enum { D_ALLOC=1, D_FREE, D_DISPLAY, D_SHOW, D_HELLO, D_VSYNC, D_DONE, D_AUDIO, D_VIDEO, D_POWER, D_CAMERA, D_MIC, D_PLAIN, D_VIBRATOR, D_LIGHT, D_SENSOR, D_WIFI, D_GPS, D_FAILED, D_VULKAN, D_PENDING, D_LENT, D_HOLD };  // D_CAMERA: CMsg (cam.h); D_VIBRATOR: VibMsg (vib.h); D_SENSOR: SenCmd/SenEv (sen.h); D_WIFI: WifiCmd (wifi.h); D_GPS: GpsCmd/GpsFix (gps.h); D_VULKAN: the Android Vulkan bridge (drivers/vkbridge)
 // D_POWER n: 0 HarmonyOS' screen is on, else off; D_LIGHT n: how bright HarmonyOS wants the panel; w: which screen
 // D_DISPLAY n: which screen this connection is for, 0 the only one or the inner one of a phone that folds, 1 its outer one; each has its own connection for its pictures and answers.
 // Answered by D_HELLO w, h, hz, dpi, n: how many screens there are. The beat (D_VSYNC) comes once, over the first connection, for both
@@ -14,7 +14,8 @@ struct DTimeline {
     bool (*release)(DTimeline*, u64, bool);
     void (*detach)(DTimeline*);
 };
-// D_PLAIN n: 1: the app keeps the buffer, too, until D_FREE, so that it can be lent to the GPU's driver (drivers/vkbridge)
+// D_LENT: does the GPU's driver take nothing but buffers of Android's, which the app has to lend it (drivers/vkbridge/lent.h)? -> n: 1 or 0. If so, the app makes all buffers and counts who holds them:
+// D_HOLD seq: the program that says so holds that buffer (its number as in D_FREE), until its D_FREE or its end. D_PLAIN n: 1: this memory is to be lent, too
 // D_PLAIN size: memory of so many bytes for a picture that is never shown -> its file. Asked for where the phone has no /dev/dma_heap (kernels before 5.10, which had ION); it lives as long as its files.
 enum { D_MAXL=12, D_META=8192 };
 struct DLayer { u64 ino; int dst[4],crop[4]; float alpha; u32 fmt,flags,color; int fence; float over; };  // flags 1: plain colour, 2: opaque, 4 and 8: quarter turns clockwise, 0 to 3; fence: index of its file or -1; over: how much brighter than an ordinary white the picture's own white is (HDR), 0 or 1: not at all

@@ -16,7 +16,7 @@ struct VkNativeBufferOHOS { VkStructureType sType; const void*pNext; BufferHandl
 #define API static VKAPI_ATTR
 static PFN_vkGetInstanceProcAddr tu_gipa; static PFN_GetPhysicalDeviceProcAddr tu_gpdpa; static PFN_vkGetDeviceProcAddr tu_gdpa; static VkInstance inst;
 static Devices<VkDevice,VkQueue,VkSemaphore,Lock> devs;
-static msh_gpu::Backend backend; static bool mali, android_vk; static VkPhysicalDevice phys0;
+static msh_gpu::Backend backend; static bool mali, android_vk, no_push; static VkPhysicalDevice phys0; // no_push: Android's driver has no VK_KHR_push_descriptor (blur.h)
 static bool load(){ static bool ok=[]{ backend=msh_gpu::detect(); mali=backend==msh_gpu::Backend::PanVK; android_vk=backend==msh_gpu::Backend::Android; const char*path=msh_gpu::library(backend); { const auto&c=msh_gpu::choice(); if(c.wish==msh_gpu::Wish::Unknown||c.wish==msh_gpu::Wish::Unusable)LOG(5,"%{public}s: profile %{public}s %{public}s, left aside",msh_gpu::wishFile,c.word,c.wish==msh_gpu::Wish::Unknown?"is not known":"cannot be used on this phone"); LOG(4,"GPU driver: %{public}s (%{public}s)",msh_gpu::name(backend),c.wish==msh_gpu::Wish::Taken?c.word:"by itself"); }
   if(!path){ LOG(6,"no GPU backend"); msh_gpu::logError("GPU driver","there is none for this phone: no /dev/kgsl-3d0, no /dev/mali0, no bridge to Android's"); return false; }
   bool jm=false; if(mali){ int m=open("/dev/mali0",O_RDWR|O_CLOEXEC); KbVersion mv={0,0}; jm=m>=0&&ioctl(m,_IOWR(0x80,52,KbVersion),&mv)!=0; if(m>=0)close(m); }
@@ -197,6 +197,7 @@ API VkResult x_vkCreateDevice(VkPhysicalDevice p,const VkDeviceCreateInfo*c,cons
   auto has=[&](const char*s){ if(!avail)return true; for(u32 i=0;i<ec;i++)if(!strcmp(avail[i].extensionName,s))return true; return false; };
   VkDeviceCreateInfo k=*c; const char**e=(const char**)calloc(k.enabledExtensionCount+16,sizeof(char*)); u32 n=0;
   for(u32 i=0;i<c->enabledExtensionCount;i++){ const char*s=c->ppEnabledExtensionNames[i]; if(!strstr(s,"_OHOS_")&&!strstr(s,"_HUAWEI_")&&(!android_vk||has(s)))e[n++]=s; }
+  if(android_vk)no_push=!has("VK_KHR_push_descriptor");
   for(auto*s:need){ if(android_vk&&!has(s))continue; bool have=false; for(u32 i=0;i<n;i++)have|=!strcmp(e[i],s); if(!have)e[n++]=s; }
   VkPhysicalDeviceRasterizationOrderAttachmentAccessFeaturesEXT ro={VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RASTERIZATION_ORDER_ATTACHMENT_ACCESS_FEATURES_EXT};
   // Whether attachments may be read in the order of drawing: devices.h keeps it for each device

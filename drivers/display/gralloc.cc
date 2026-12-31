@@ -21,23 +21,26 @@ static bool layout(const AllocInfo&a,u32*stride,u64*size){ if(!a.w||!a.h||(a.for
   default:
     *stride=d_plain(a.usage)?d_tight(a.w*bpp(a.format),bpp(a.format)):d_row(a.w*bpp(a.format),bpp(a.format));
     *size=(u64)*stride*a.h; } if(a.expected>*size)*size=a.expected; return *size<(1ull<<31); }
+// Behind the bridge the GPU may be one whose driver takes nothing but Android's buffers (HUAWEI's Maleoon, drivers/vkbridge/lent.h). The app then makes all of them and lends them to it, those that are never shown, too
+static bool lent(){ static int k=-1; if(k>=0)return k; if(msh_gpu::detect()!=msh_gpu::Backend::Android)return k=0; DMsg m; memset(&m,0,D_HEAD); m.type=D_LENT; if(!ask(m,nullptr))return false; k=m.n==1; HiLogPrint(3,4,0xD001400,"mshbuf","buffers of Android's only: %{public}d",k); return k; }
+static void let_go(int fd,u32 fmt,u64 usage){ if(lent())app_told(D_FREE,fd); else screen_free(fd,fmt,usage); }
 struct Buffers {
   virtual ~Buffers(){}
   virtual int32_t AllocMem(const AllocInfo&a,BufferHandle*&out)const{ out=nullptr; u32 st; u64 sz; if(!layout(a,&st,&sz)||!sz)return BAD;
     int meta=msh_buffer::allocate_metadata(); if(meta<0)return -6;
-    int fd=screen_alloc(a.w,a.h,a.format,a.usage,st,sz); if(fd<0)fd=plain_alloc(sz); if(fd<0){ HiLogPrint(3,6,0xD001400,"mshbuf","%{public}ux%{public}u format %{public}u: %{public}d",a.w,a.h,a.format,errno); close(meta); return -6; }
+    int fd=!lent()?screen_alloc(a.w,a.h,a.format,a.usage,st,sz):d_store(a.format)?app_alloc(a.w,a.h,a.format,a.usage,st,sz):app_plain(sz,true); if(fd<0)fd=plain_alloc(sz); if(fd<0){ HiLogPrint(3,6,0xD001400,"mshbuf","%{public}ux%{public}u format %{public}u: %{public}d",a.w,a.h,a.format,errno); close(meta); return -6; }
     auto*h=(BufferHandle*)calloc(1,sizeof(BufferHandle)+2*sizeof(int));
-    if(!h){ screen_free(fd,a.format,a.usage); close(fd); close(meta); return -6; }
+    if(!h){ let_go(fd,a.format,a.usage); close(fd); close(meta); return -6; }
     h->reserveFds=1; h->reserveInts=1; h->reserve[0]=meta; h->reserve[1]=msh_buffer::tag;
     h->fd=fd; h->width=(int)a.w; h->height=(int)a.h; h->stride=(int)st; h->size=(int)sz; h->format=(int)a.format; h->usage=a.usage; out=h; return OK; }
   virtual void FreeMem(const BufferHandle&c)const{ auto*h=(BufferHandle*)&c; if(h->virAddr)munmap(h->virAddr,h->size); h->virAddr=nullptr; 
-    if(h->fd>=0)screen_free(h->fd,(u32)h->format,h->usage);
+    if(h->fd>=0)let_go(h->fd,(u32)h->format,h->usage);
     if(h->fd>=0)close(h->fd); h->fd=-1; for(u32 i=0;i<h->reserveFds;i++)if(h->reserve[i]>=0)close(h->reserve[i]); free(h); }
   virtual void*Mmap(const BufferHandle&c)const{ auto*h=(BufferHandle*)&c; if(h->virAddr)return h->virAddr; void*p=mmap(0,h->size,PROT_READ|PROT_WRITE,MAP_SHARED,h->fd,0); if(p==MAP_FAILED){ HiLogPrint(3,6,0xD001400,"mshbuf","mmap %{public}d: %{public}d",h->size,errno); return nullptr; } return h->virAddr=p; }
   virtual int32_t Unmap(const BufferHandle&c)const{ auto*h=(BufferHandle*)&c; if(h->virAddr)munmap(h->virAddr,h->size); h->virAddr=nullptr; return OK; }
   virtual int32_t FlushCache(const BufferHandle&h)const{ cpu_sync(h.fd,true); return OK; } virtual int32_t InvalidateCache(const BufferHandle&h)const{ cpu_sync(h.fd,false); return OK; }
   virtual int32_t IsSupportedAlloc(const void*,void*)const{ return UNSUPPORTED; }
-  virtual int32_t RegisterBuffer(const BufferHandle&){ return OK; }
+  virtual int32_t RegisterBuffer(const BufferHandle&h){ if(h.fd>=0&&lent())app_told(D_HOLD,h.fd); return OK; } // called for every buffer a program gets, its own ones too; FreeMem ends it
   virtual int32_t SetMetadata(const BufferHandle&h,u32 key,const Vec<u8>&v){ MetaMap m(h); if(!m.m)return FAIL; if(v.size()>sizeof m.m->e[0].data)return BAD; int free=-1; for(int i=0;i<15;i++){ auto&e=m.m->e[i]; if(e.key==key+1){ free=i; break; } if(!e.key&&free<0)free=i; } if(free<0)return -6; auto&e=m.m->e[free]; e.key=key+1; e.len=(u32)v.size(); memcpy(e.data,v.b,v.size()); return OK; }
   virtual int32_t GetMetadata(const BufferHandle&h,u32 key,Vec<u8>&v){ MetaMap m(h); if(!m.m)return FAIL; for(auto&e:m.m->e)if(e.key==key+1){ u32 n=e.len<=sizeof e.data?e.len:0; v.resize(n); memcpy(v.b,e.data,n); return OK; } return UNSUPPORTED; }
   virtual int32_t ListMetadataKeys(const BufferHandle&h,Vec<u32>&v){ MetaMap m(h); if(!m.m)return FAIL; u32 n=0; for(auto&e:m.m->e)n+=e.key!=0; v.resize(n); n=0; for(auto&e:m.m->e)if(e.key)v.b[n++]=e.key-1; return OK; }

@@ -12,8 +12,9 @@ import java.util.*;
 /** Starts HarmonyOS' init in the runtime (libmsh.so, an ordinary program in the app's library folder) and shows its screen (libscreen.so). */
 public class Main extends Activity implements SurfaceHolder.Callback, View.OnTouchListener {
   static { System.loadLibrary("screen"); System.loadLibrary("cam"); }
-  static native void pipelineCache(String path);
+  static native void pipelineCache(String path); static native void gpuLog(String path);
   void prepareVkCache() {
+    gpuLog(new File(base, "run/gpu.log").getPath());
     try {
       System.loadLibrary("androidvkspawn");
       File dir = new File(getCacheDir().getCanonicalFile(), "msh-vulkan-" + id);

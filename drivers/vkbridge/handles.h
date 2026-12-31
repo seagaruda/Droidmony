@@ -57,6 +57,11 @@ public:
         }
         return 0;
     }
+    // Gives the first one that matches another value; its token stays
+    template<class Match, class Change> bool edit(Match predicate, Change change) {
+        for (auto& s : slots) if (s.next == busy && predicate(s.value)) { change(s.value); return true; }
+        return false;
+    }
     template<class Match> void drop(Match predicate) {
         for (uint32_t i = 0; i < slots.size(); i++) {
             const auto& s = slots[i];

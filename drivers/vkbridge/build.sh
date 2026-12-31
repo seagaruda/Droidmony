@@ -22,6 +22,6 @@ fi
 if [ "${1:-all}" != guest ]; then
   N="$NDKBIN/aarch64-linux-android31-clang++"
   "$N" $I $C -shared "$G/spawn.cc" -nostdlib++ -ldl -llog -lvulkan -Wl,-z,max-page-size=16384 -Wl,--no-undefined -Wl,-soname,libandroidvkspawn.so -o build/lib/libandroidvkspawn.so
-  "$N" $I $C -pie "$G/host.cc" -static-libstdc++ -lvulkan -llog -landroid -lz -pthread -Wl,-z,max-page-size=16384 -o build/lib/libandroidvk.so
+  "$N" $I $C -pie "$G/host.cc" -static-libstdc++ -lvulkan -llog -landroid -lnativewindow -ldl -lz -pthread -Wl,-z,max-page-size=16384 -o build/lib/libandroidvk.so
 fi
 ls -la build/vulkan.android.so build/lib/libandroidvk*.so

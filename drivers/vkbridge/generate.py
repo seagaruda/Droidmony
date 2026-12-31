@@ -349,10 +349,12 @@ def host():
         elif c == 'vkMapMemory2':
             yield '        r=w.map(a.device,a.pMemoryMapInfo->memory,a.pMemoryMapInfo->offset,a.pMemoryMapInfo->size,0);'
         else:
-            yield '        if(!fn)return w.missing(op);'
             yield '        before(w,a);if(!w.ok)return failed;'
             call = 'fn(' + ','.join('a.' + name(p) for p in args) + ')'
-            yield '        ' + ('' if t == 'void' else 'r=(int64_t)') + call + ';'
+            yield '        if(!instead(w,a,r)){'
+            yield '            if(!fn)return w.missing(op);'
+            yield '            ' + ('' if t == 'void' else 'r=(int64_t)') + call + ';'
+            yield '        }'
             yield '        after(w,a,r);'
         yield '        w.finish(r);return r;'
         yield '    }'

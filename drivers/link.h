@@ -140,8 +140,13 @@ static int heap_alloc(u64 n){
   HeapAlloc a={n,0,O_RDWR|O_CLOEXEC,0};
   return ioctl(fd,_IOWR('H',0,HeapAlloc),&a)?-1:(int)a.fd;
 }
-static int ask_alloc(DMsg&m){ if(!up())return -1; int fd=-1; static Lock l; l.lock(); bool ok=d_send(X.s,m,D_HEAD,nullptr,0)&&d_recv(X.s,m,&fd)&&fd>=0; l.unlock(); return ok?fd:-1; }
-static int plain_alloc(u64 n){ int fd=heap_alloc(n); if(fd>=0)return fd; DMsg m; memset(&m,0,D_HEAD); m.type=D_PLAIN; m.size=(n+4095)&~4095ull; return ask_alloc(m); }
-static int screen_alloc(u32 w,u32 h,u32 fmt,u64 usage,u32&stride,u64&size){ if(!d_screen(fmt,usage))return -1; DMsg m; memset(&m,0,D_HEAD); m.type=D_ALLOC; m.w=(int)w; m.h=(int)h; m.fmt=fmt; m.usage=usage; m.stride=stride; m.size=size; int fd=ask_alloc(m); if(fd>=0){ if(m.stride)stride=m.stride; if(m.size)size=m.size; } return fd; }
-static void screen_free(int fd,u32 fmt,u64 usage){ struct stat st; if(X.s<0||!d_screen(fmt,usage)||fstat(fd,&st))return; DMsg m; memset(&m,0,D_HEAD); m.type=D_FREE; m.seq=(u64)st.st_ino; d_send(X.s,m,D_HEAD,nullptr,0); }
+static bool ask(DMsg&m,int*fd){ if(!up())return false; static Lock l; l.lock(); bool ok=d_send(X.s,m,D_HEAD,nullptr,0)&&d_recv(X.s,m,fd); l.unlock(); return ok; }
+static int ask_alloc(DMsg&m){ int fd=-1; return ask(m,&fd)?fd:-1; }
+static int app_plain(u64 n,bool lent){ DMsg m; memset(&m,0,D_HEAD); m.type=D_PLAIN; m.n=lent; m.size=(n+4095)&~4095ull; return ask_alloc(m); }
+static int plain_alloc(u64 n){ int fd=heap_alloc(n); return fd>=0?fd:app_plain(n,false); }
+// The app makes it, and may choose longer rows than asked for
+static int app_alloc(u32 w,u32 h,u32 fmt,u64 usage,u32&stride,u64&size){ DMsg m; memset(&m,0,D_HEAD); m.type=D_ALLOC; m.w=(int)w; m.h=(int)h; m.fmt=fmt; m.usage=usage; m.stride=stride; m.size=size; int fd=ask_alloc(m); if(fd>=0){ if(m.stride)stride=m.stride; if(m.size)size=m.size; } return fd; }
+static int screen_alloc(u32 w,u32 h,u32 fmt,u64 usage,u32&stride,u64&size){ return d_screen(fmt,usage)?app_alloc(w,h,fmt,usage,stride,size):-1; }
+static void app_told(u32 type,int fd){ struct stat st; if(X.s<0||fstat(fd,&st))return; DMsg m; memset(&m,0,D_HEAD); m.type=type; m.seq=(u64)st.st_ino; d_send(X.s,m,D_HEAD,nullptr,0); } // D_FREE, D_HOLD
+static void screen_free(int fd,u32 fmt,u64 usage){ if(d_screen(fmt,usage))app_told(D_FREE,fd); }
 struct BufSync { u64 flags; }; static void cpu_sync(int fd,bool end){ BufSync s={3ull|(end?4:0)}; ioctl(fd,_IOW('b',0,BufSync),&s); }
