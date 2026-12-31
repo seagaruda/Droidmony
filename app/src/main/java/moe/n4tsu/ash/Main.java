@@ -12,6 +12,14 @@ import java.util.*;
 /** Starts HarmonyOS' init in the runtime (libmsh.so, an ordinary program in the app's library folder) and shows its screen (libscreen.so). */
 public class Main extends Activity implements SurfaceHolder.Callback, View.OnTouchListener {
   static { System.loadLibrary("screen"); System.loadLibrary("cam"); }
+  static native void pipelineCache(String path);
+  void prepareVkCache() {
+    try {
+      System.loadLibrary("androidvkspawn");
+      File dir = new File(getCacheDir().getCanonicalFile(), "msh-vulkan-" + id);
+      if (dir.isDirectory() || dir.mkdir()) pipelineCache(dir.getPath());
+    } catch (IOException | SecurityException | UnsatisfiedLinkError ignored) { }
+  }
   static native int listen(long magic); static native void screen(int which, int w, int h, int hz, int dpi); static native void surface(int which, Object surface, int w, int h, int hz, int dpi, int panelW, int panelH, int rotation); static native long frames(); static native int asleep(); static native int brightness(); static native void cameras(String look); static native void forget(); static native void lies(int degrees, boolean tablet); static native boolean filming(); static native long hold(boolean asleep); static native long layer(long held, int i, int[] to); static native boolean drop(long held); static native long shown(); static native void shot(long held, int[] to, int w, int h); static native long pulse(); static native void unseen(boolean on); static native int vibNext(int[] out, int cap); static native void senCatalog(int[] types, float[] ranges, float[] res, float[] powers, int[] minUs, int[] maxUs, int count); static native int senNext(int[] out); static native void senFold(long ts, int hall, float angle); static native void senEvent(int type, long ts, int acc, float v0, float v1, float v2, float v3, int count); static native int wifiNext(byte[] out, int cap); static native void wifiDone(int id, int res); static native int gpsNext(int[] out); static native void gpsFix(int flags, int sats, double lat, double lon, double alt, float speed, float bearing, float hacc, float vacc, float sacc, float bacc, long timeMs, long bootNs);
   static android.content.Context appCtx;
   static int torch(int cam, float level) {
@@ -435,6 +443,7 @@ public class Main extends Activity implements SurfaceHolder.Callback, View.OnTou
   /** The runtime's helper, and the number it writes when it is ready; it says in its log why it ended if it does. */
   void helper() throws Exception { File said = new File(base, "run/d.log"), at = new File(base, "run/arena"); at.delete(); helper = run(said, rt, "-d", root.getPath()); long m = 0;
     while (true) { boolean up = helper.isAlive(); byte[] b = new byte[8]; if (at.length() >= 8) try (RandomAccessFile a = new RandomAccessFile(at, "r")) { a.readFully(b); } m = java.nio.ByteBuffer.wrap(b).order(java.nio.ByteOrder.LITTLE_ENDIAN).getLong(); if (up && m != 0) break; if (!up) throw new IOException((Store.read(said).trim() + "\nlibmsh.so: exit " + helper.exitValue()).trim()); Thread.sleep(20); }
+    prepareVkCache();
     listen(m); }
   /** For tests: a command in run/cmd (only this app and "run-as" can write there) is run inside HarmonyOS, its output goes to run/cmd.out. */
   void command() throws Exception { File f = new File(base, "run/cmd"); if (!f.exists()) return; String c = new String(java.nio.file.Files.readAllBytes(f.toPath())); f.delete(); File o = new File(base, "run/cmd.tmp"); java.lang.Process p = run(o, rt, root.getPath(), "/system/bin/sh", "sh", "-c", c); if (!p.waitFor(20, java.util.concurrent.TimeUnit.SECONDS)) p.destroyForcibly(); o.renameTo(new File(base, "run/cmd.out")); }

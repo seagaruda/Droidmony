@@ -1,4 +1,4 @@
-// The front of the phone's Vulkan driver. All work is done by Mesa, which drives the phone's GPU directly, in the process that draws: Turnip (vulkan.tu.so) an Adreno, PanVK (vulkan.mali.so for CSF, vulkan.mali.jm.so for Job Manager) a Mali.
+// The front of the phone's Vulkan driver. All work is done by Mesa, which drives the phone's GPU directly, in the process that draws: Turnip (vulkan.tu.so) an Adreno, PanVK (vulkan.mali.so for CSF, vulkan.mali.jm.so for Job Manager) a Mali. For any other GPU it is Android's own driver, in a program of Android's (vulkan.android.so, vkbridge/).
 // This file adds what HarmonyOS expects beside it: VK_OHOS_native_buffer and VK_OHOS_external_memory, turned into Linux dma-bufs and sync files.
 #define VK_NO_PROTOTYPES
 #define VK_ENABLE_BETA_EXTENSIONS
@@ -8,6 +8,7 @@
 #include <pthread.h>
 #include "link.h"
 #include "devices.h"
+#include "gpu_backend.h"
 extern "C" int HiLogPrint(int type,int level,unsigned domain,const char*tag,const char*fmt,...);
 #define LOG(l,...) HiLogPrint(3,l,0xD001400,"mshvk",__VA_ARGS__)
 enum { ST_NATIVE_BUFFER=1000453001, ST_SWAPCHAIN_IMAGE=1000453002 }; // VK_OHOS_native_buffer is not in the public headers
@@ -15,12 +16,25 @@ struct VkNativeBufferOHOS { VkStructureType sType; const void*pNext; BufferHandl
 #define API static VKAPI_ATTR
 static PFN_vkGetInstanceProcAddr tu_gipa; static PFN_GetPhysicalDeviceProcAddr tu_gpdpa; static PFN_vkGetDeviceProcAddr tu_gdpa; static VkInstance inst;
 static Devices<VkDevice,VkQueue,VkSemaphore,Lock> devs;
-static bool mali; static bool load(){ static bool ok=[]{ int k=open("/dev/kgsl-3d0",O_RDWR|O_CLOEXEC); if(k>=0)close(k); mali=k<0; bool jm=false; if(mali){ int m=open("/dev/mali0",O_RDWR|O_CLOEXEC); KbVersion mv={0,0}; jm=m>=0&&ioctl(m,_IOWR(0x80,52,KbVersion),&mv)!=0; if(m>=0)close(m); } void*l=dlopen(k>=0?"/vendor/lib64/passthrough/vulkan.tu.so":jm?"/vendor/lib64/passthrough/vulkan.mali.jm.so":"/vendor/lib64/passthrough/vulkan.mali.so",RTLD_NOW|RTLD_LOCAL); if(!l&&jm)l=dlopen("/vendor/lib64/passthrough/vulkan.mali.so",RTLD_NOW|RTLD_LOCAL); if(!l){ LOG(6,"no driver: %{public}s",dlerror()); return false; } tu_gipa=(PFN_vkGetInstanceProcAddr)dlsym(l,"vk_icdGetInstanceProcAddr"); tu_gpdpa=(PFN_GetPhysicalDeviceProcAddr)dlsym(l,"vk_icdGetPhysicalDeviceProcAddr"); auto neg=(VkResult(*)(u32*))dlsym(l,"vk_icdNegotiateLoaderICDInterfaceVersion"); u32 v=5; if(neg)neg(&v); return tu_gipa!=nullptr; }(); return ok; }
+static msh_gpu::Backend backend; static bool mali, android_vk; static VkPhysicalDevice phys0;
+static bool load(){ static bool ok=[]{ backend=msh_gpu::detect(); mali=backend==msh_gpu::Backend::PanVK; android_vk=backend==msh_gpu::Backend::Android; const char*path=msh_gpu::library(backend); { const auto&c=msh_gpu::choice(); if(c.wish==msh_gpu::Wish::Unknown||c.wish==msh_gpu::Wish::Unusable)LOG(5,"%{public}s: profile %{public}s %{public}s, left aside",msh_gpu::wishFile,c.word,c.wish==msh_gpu::Wish::Unknown?"is not known":"cannot be used on this phone"); LOG(4,"GPU driver: %{public}s (%{public}s)",msh_gpu::name(backend),c.wish==msh_gpu::Wish::Taken?c.word:"by itself"); }
+  if(!path){ LOG(6,"no GPU backend"); msh_gpu::logError("GPU driver","there is none for this phone: no /dev/kgsl-3d0, no /dev/mali0, no bridge to Android's"); return false; }
+  bool jm=false; if(mali){ int m=open("/dev/mali0",O_RDWR|O_CLOEXEC); KbVersion mv={0,0}; jm=m>=0&&ioctl(m,_IOWR(0x80,52,KbVersion),&mv)!=0; if(m>=0)close(m); }
+  void*l=dlopen(jm?"/vendor/lib64/passthrough/vulkan.mali.jm.so":path,RTLD_NOW|RTLD_LOCAL); if(!l&&jm)l=dlopen(path,RTLD_NOW|RTLD_LOCAL); if(!l){ const char*e=dlerror(); LOG(6,"no driver %{public}s: %{public}s",path,e?e:"?"); msh_gpu::logError(path,e?e:"?"); return false; }
+  tu_gipa=(PFN_vkGetInstanceProcAddr)dlsym(l,"vk_icdGetInstanceProcAddr"); tu_gpdpa=(PFN_GetPhysicalDeviceProcAddr)dlsym(l,"vk_icdGetPhysicalDeviceProcAddr"); auto neg=(VkResult(*)(u32*))dlsym(l,"vk_icdNegotiateLoaderICDInterfaceVersion"); u32 v=5; if(neg)neg(&v); return tu_gipa!=nullptr; }(); return ok; }
 #define I(n) ((PFN_##n)tu_gipa(inst,#n))                                                        // the driver's own function
 static PFN_vkVoidFunction dev_proc_on(VkDevice d,const char*n){ auto g=__atomic_load_n(&tu_gdpa,__ATOMIC_ACQUIRE); return d&&g?g(d,n):nullptr; }
 static PFN_vkVoidFunction dev_proc(const char*n){ auto g=__atomic_load_n(&tu_gdpa,__ATOMIC_ACQUIRE); return g?devs.resolve(g,n):nullptr; }
 #define D(n) ([]()->PFN_##n{ static PFN_##n f; PFN_##n p=__atomic_load_n(&f,__ATOMIC_ACQUIRE); if(!p){ p=(PFN_##n)dev_proc(#n); if(p)__atomic_store_n(&f,p,__ATOMIC_RELEASE); } return p; }())
 #define D_ON(d,n) ([](VkDevice dev)->PFN_##n{ static PFN_##n f; PFN_##n p=__atomic_load_n(&f,__ATOMIC_ACQUIRE); if(!p){ p=(PFN_##n)dev_proc_on(dev,#n); if(p)__atomic_store_n(&f,p,__ATOMIC_RELEASE); } return p; }(d))
+static struct DrmCache { VkFormat fmt; int8_t ok; } drm_cache[32]; static Lock drm_lock;
+static bool format_supports_drm(VkFormat fmt){ if(!android_vk||!phys0)return true; drm_lock.lock(); for(auto&e:drm_cache)if(e.ok&&e.fmt==fmt){ bool r=e.ok>0; drm_lock.unlock(); return r; } drm_lock.unlock();
+  auto gf=I(vkGetPhysicalDeviceFormatProperties2); if(!gf)return true;
+  VkDrmFormatModifierPropertiesListEXT ml={VK_STRUCTURE_TYPE_DRM_FORMAT_MODIFIER_PROPERTIES_LIST_EXT};
+  VkFormatProperties2 fp2={VK_STRUCTURE_TYPE_FORMAT_PROPERTIES_2,&ml};
+  gf(phys0,fmt,&fp2); bool sup=ml.drmFormatModifierCount>0;
+  drm_lock.lock(); for(auto&e:drm_cache)if(!e.ok||e.fmt==fmt){ e.fmt=fmt; e.ok=sup?1:-1; break; } drm_lock.unlock();
+  return sup; }
 static const VkBaseInStructure*find(const void*p,int t){ for(auto*s=(const VkBaseInStructure*)p;s;s=s->pNext)if((int)s->sType==t)return s; return nullptr; }
 // a chain without what only HarmonyOS knows. The structures belong to the caller, so the links are put back afterwards
 struct Without { struct { VkBaseInStructure*at; const VkBaseInStructure*was; } u[16]; int n=0; const void*head; Without(const void*p){ head=p; VkBaseInStructure*prev=nullptr; for(auto*s=(VkBaseInStructure*)p;s;s=(VkBaseInStructure*)s->pNext){ int t=(int)s->sType; bool ours=t==ST_NATIVE_BUFFER||t==ST_SWAPCHAIN_IMAGE||(t>=1000452000&&t<1000453000)||t==VK_STRUCTURE_TYPE_EXTERNAL_MEMORY_IMAGE_CREATE_INFO||t==VK_STRUCTURE_TYPE_EXPORT_MEMORY_ALLOCATE_INFO||t==VK_STRUCTURE_TYPE_EXTERNAL_FORMAT_OHOS||t==VK_STRUCTURE_TYPE_IMPORT_NATIVE_BUFFER_INFO_OHOS; if(!ours){ prev=s; continue; } if(!prev)head=s->pNext; else if(n<16){ u[n++]={prev,prev->pNext}; prev->pNext=s->pNext; } } } ~Without(){ while(n)n--,u[n].at->pNext=u[n].was; } };
@@ -37,18 +51,22 @@ typedef BufferHandle*(*gethandle_t)(const void*); static BufferHandle*handle_of(
 static u32 fd_types(VkDevice d,int fd){ VkMemoryFdPropertiesKHR p={VK_STRUCTURE_TYPE_MEMORY_FD_PROPERTIES_KHR,nullptr,0}; auto f=D(vkGetMemoryFdPropertiesKHR); return f&&!f(d,VK_EXTERNAL_MEMORY_HANDLE_TYPE_DMA_BUF_BIT_EXT,fd,&p)?p.memoryTypeBits:0; }
 // Buffers for the screen are marked for the Mali driver (drivers/mali/mali.patch): the display reads memory only, so what the GPU draws into them must not stay in caches it shares with the CPU
 static const VkBaseInStructure for_screen={(VkStructureType)1000999001,nullptr};
-static VkResult import(VkDevice d,const BufferHandle*h,const void*next,VkDeviceMemory*o){ const int fd=h->fd; VkBaseInStructure mark=for_screen; if(mali&&d_screen((u32)h->format,h->usage)){ mark.pNext=(const VkBaseInStructure*)next; next=&mark; } off_t n=lseek(fd,0,SEEK_END); u32 bits=fd_types(d,fd); int c=fcntl(fd,F_DUPFD_CLOEXEC,0); if(n<=0||!bits||c<0){ if(c>=0)close(c); return VK_ERROR_INVALID_EXTERNAL_HANDLE; } VkImportMemoryFdInfoKHR im={VK_STRUCTURE_TYPE_IMPORT_MEMORY_FD_INFO_KHR,next,VK_EXTERNAL_MEMORY_HANDLE_TYPE_DMA_BUF_BIT_EXT,c}; VkMemoryAllocateInfo a={VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO,&im,(VkDeviceSize)n,(u32)__builtin_ctz(bits)}; VkResult r=D(vkAllocateMemory)(d,&a,nullptr,o); if(r){ close(c); LOG(6,"import of %{public}lld bytes: %{public}d",(long long)n,r); } return r; }
-API VkResult x_vkAllocateMemory(VkDevice d,const VkMemoryAllocateInfo*a,const VkAllocationCallbacks*c,VkDeviceMemory*o){ if(auto*im=(const VkImportNativeBufferInfoOHOS*)find(a->pNext,VK_STRUCTURE_TYPE_IMPORT_NATIVE_BUFFER_INFO_OHOS)){ BufferHandle*h=handle_of(im->buffer); if(!h)return VK_ERROR_INVALID_EXTERNAL_HANDLE; Without w(a->pNext); return import(d,h,w.head,o); } Without w(a->pNext); VkMemoryAllocateInfo k=*a; k.pNext=w.head; return D(vkAllocateMemory)(d,&k,c,o); }
+static VkResult import(VkDevice d,const BufferHandle*h,const void*next,VkDeviceMemory*o,VkImage dedicated=VK_NULL_HANDLE){ const int fd=h->fd; VkBaseInStructure mark=for_screen; if(mali&&d_screen((u32)h->format,h->usage)){ mark.pNext=(const VkBaseInStructure*)next; next=&mark; } VkMemoryDedicatedAllocateInfo dai={VK_STRUCTURE_TYPE_MEMORY_DEDICATED_ALLOCATE_INFO,next,dedicated,VK_NULL_HANDLE}; if(dedicated&&!find(next,VK_STRUCTURE_TYPE_MEMORY_DEDICATED_ALLOCATE_INFO))next=&dai; off_t n=lseek(fd,0,SEEK_END); u32 bits=fd_types(d,fd); if(dedicated&&bits){ VkMemoryRequirements mr={}; D(vkGetImageMemoryRequirements)(d,dedicated,&mr); if(mr.memoryTypeBits&bits)bits&=mr.memoryTypeBits; } int c=fcntl(fd,F_DUPFD_CLOEXEC,0); if(n<=0||!bits||c<0){ if(c>=0)close(c); return VK_ERROR_INVALID_EXTERNAL_HANDLE; } VkImportMemoryFdInfoKHR im={VK_STRUCTURE_TYPE_IMPORT_MEMORY_FD_INFO_KHR,next,VK_EXTERNAL_MEMORY_HANDLE_TYPE_DMA_BUF_BIT_EXT,c}; VkMemoryAllocateInfo a={VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO,&im,(VkDeviceSize)n,(u32)__builtin_ctz(bits)}; VkResult r=D(vkAllocateMemory)(d,&a,nullptr,o); if(r){ close(c); LOG(6,"import of %{public}lld bytes: %{public}d",(long long)n,r); } return r; }
+API VkResult x_vkAllocateMemory(VkDevice d,const VkMemoryAllocateInfo*a,const VkAllocationCallbacks*c,VkDeviceMemory*o){ if(auto*im=(const VkImportNativeBufferInfoOHOS*)find(a->pNext,VK_STRUCTURE_TYPE_IMPORT_NATIVE_BUFFER_INFO_OHOS)){ BufferHandle*h=handle_of(im->buffer); if(!h)return VK_ERROR_INVALID_EXTERNAL_HANDLE; auto*dai=(const VkMemoryDedicatedAllocateInfo*)find(a->pNext,VK_STRUCTURE_TYPE_MEMORY_DEDICATED_ALLOCATE_INFO); Without w(a->pNext); return import(d,h,w.head,o,dai?dai->image:VK_NULL_HANDLE); } Without w(a->pNext); VkMemoryAllocateInfo k=*a; k.pNext=w.head; return D(vkAllocateMemory)(d,&k,c,o); }
 // ---- pictures ----
 // A picture for a HarmonyOS buffer that is only named when the memory comes: its rows are those of the buffer this thread asked about just before
 static __thread struct { int w,h; u32 stride; } asked;
 API VkResult x_vkCreateImage(VkDevice d,const VkImageCreateInfo*ci,const VkAllocationCallbacks*c,VkImage*o){ auto*nb=(const VkNativeBufferOHOS*)find(ci->pNext,ST_NATIVE_BUFFER); auto*ex=(const VkExternalMemoryImageCreateInfo*)find(ci->pNext,VK_STRUCTURE_TYPE_EXTERNAL_MEMORY_IMAGE_CREATE_INFO); int ext=ext_of(ci->pNext); bool shared=nb||ext||(ex&&(ex->handleTypes&VK_EXTERNAL_MEMORY_HANDLE_TYPE_OH_NATIVE_BUFFER_BIT_OHOS))||find(ci->pNext,ST_SWAPCHAIN_IMAGE); if(!shared)return D(vkCreateImage)(d,ci,c,o); // not DMA_BUF images: Mesa Zink's YUV video frames carry their own plane offsets
   const BufferHandle*h=nb?nb->handle:nullptr; VkImageCreateInfo k=*ci; int fmt=h?h->format:ext; if(k.format==VK_FORMAT_UNDEFINED)k.format=vkfmt(fmt); bool yuv=k.format==VK_FORMAT_G8_B8R8_2PLANE_420_UNORM||k.format==VK_FORMAT_G10X6_B10X6R10X6_2PLANE_420_UNORM_3PACK16;
-  u32 px=yuv?(k.format==VK_FORMAT_G8_B8R8_2PLANE_420_UNORM?1:2):pixel(k.format); u64 st=h?(u64)h->stride:yuv?(k.extent.width*px+255)&~255ull:asked.w==(int)k.extent.width&&asked.h==(int)k.extent.height&&asked.stride>=k.extent.width*px?asked.stride:d_row(k.extent.width*px,px); VkSubresourceLayout pls[2]; memset(pls,0,sizeof pls); pls[0].rowPitch=pls[1].rowPitch=st; pls[1].offset=st*((k.extent.height+1)&~1u); // as drivers/display/gralloc.cc lays them out
-  Without w(ci->pNext); VkImageDrmFormatModifierExplicitCreateInfoEXT m={VK_STRUCTURE_TYPE_IMAGE_DRM_FORMAT_MODIFIER_EXPLICIT_CREATE_INFO_EXT,w.head,0,yuv?2u:1u,pls}; VkExternalMemoryImageCreateInfo e={VK_STRUCTURE_TYPE_EXTERNAL_MEMORY_IMAGE_CREATE_INFO,&m,VK_EXTERNAL_MEMORY_HANDLE_TYPE_DMA_BUF_BIT_EXT}; k.pNext=&e; k.tiling=VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT; VkResult r=D(vkCreateImage)(d,&k,c,o); if(r){ LOG(6,"picture %{public}ux%{public}u format %{public}d: %{public}d",k.extent.width,k.extent.height,k.format,r); return r; }
-  VkDeviceMemory own=VK_NULL_HANDLE; if(h&&h->fd>=0){ r=import(d,h,nullptr,&own); if(!r)r=D(vkBindImageMemory)(d,*o,own,0); if(r){ D(vkDestroyImage)(d,*o,c); if(own)D(vkFreeMemory)(d,own,nullptr); return r; } } pic_add(d,(u64)*o,fmt,own); return VK_SUCCESS; }
+  u32 px=yuv?(k.format==VK_FORMAT_G8_B8R8_2PLANE_420_UNORM?1:2):pixel(k.format); bool ty=android_vk&&access("/dev/mali0",F_OK)!=0;
+  u64 st=h?(u64)h->stride:asked.w==(int)k.extent.width&&asked.h==(int)k.extent.height&&asked.stride>=k.extent.width*px?asked.stride:yuv?(ty?((u64)((k.extent.width+1)&~1u)*px):((k.extent.width*px+255)&~255ull)):(android_vk?d_pixel_row(k.extent.width*px,px):d_row(k.extent.width*px,px)); VkSubresourceLayout pls[2]; memset(pls,0,sizeof pls); pls[0].rowPitch=pls[1].rowPitch=st; pls[1].offset=st*((k.extent.height+1)&~1u); // as drivers/display/gralloc.cc lays them out
+  Without w(ci->pNext); VkImageDrmFormatModifierExplicitCreateInfoEXT m={VK_STRUCTURE_TYPE_IMAGE_DRM_FORMAT_MODIFIER_EXPLICIT_CREATE_INFO_EXT,w.head,0,yuv?2u:1u,pls}; VkExternalMemoryImageCreateInfo e={VK_STRUCTURE_TYPE_EXTERNAL_MEMORY_IMAGE_CREATE_INFO,&m,VK_EXTERNAL_MEMORY_HANDLE_TYPE_DMA_BUF_BIT_EXT}; k.pNext=&e; VkResult r;
+  if(android_vk&&!format_supports_drm(k.format)){ e.pNext=w.head; k.tiling=VK_IMAGE_TILING_LINEAR; r=D(vkCreateImage)(d,&k,c,o); }
+  else { k.tiling=VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT; r=D(vkCreateImage)(d,&k,c,o); if(r&&android_vk){ e.pNext=w.head; k.tiling=VK_IMAGE_TILING_LINEAR; r=D(vkCreateImage)(d,&k,c,o); } }
+  if(r){ LOG(6,"picture %{public}ux%{public}u format %{public}d: %{public}d",k.extent.width,k.extent.height,k.format,r); return r; }
+  VkDeviceMemory own=VK_NULL_HANDLE; if(h&&h->fd>=0){ r=import(d,h,nullptr,&own,*o); if(!r)r=D(vkBindImageMemory)(d,*o,own,0); if(r){ D(vkDestroyImage)(d,*o,c); if(own)D(vkFreeMemory)(d,own,nullptr); return r; } } pic_add(d,(u64)*o,fmt,own); return VK_SUCCESS; }
 API void x_vkDestroyImage(VkDevice d,VkImage i,const VkAllocationCallbacks*c){ Pic p={}; bool k=i&&pic_get(d,(u64)i,&p,true); D(vkDestroyImage)(d,i,c); if(k&&p.own)D(vkFreeMemory)(d,p.own,nullptr); }
-API VkResult x_vkBindImageMemory2(VkDevice d,u32 n,const VkBindImageMemoryInfo*b){ for(u32 i=0;i<n;i++){ auto*nb=(const VkNativeBufferOHOS*)find(b[i].pNext,ST_NATIVE_BUFFER); Pic p={}; if(nb&&nb->handle){ if(pic_get(d,(u64)b[i].image,&p)&&p.own)continue; VkDeviceMemory m; VkResult r=import(d,nb->handle,nullptr,&m); if(!r)r=D(vkBindImageMemory)(d,b[i].image,m,0); if(r)return r; pic_get(d,(u64)b[i].image,&p,true); pic_add(d,(u64)b[i].image,p.fmt?p.fmt:nb->handle->format,m); continue; } if(!b[i].memory)continue; if(VkResult r=D(vkBindImageMemory2)(d,1,b+i))return r; } return VK_SUCCESS; }
+API VkResult x_vkBindImageMemory2(VkDevice d,u32 n,const VkBindImageMemoryInfo*b){ for(u32 i=0;i<n;i++){ auto*nb=(const VkNativeBufferOHOS*)find(b[i].pNext,ST_NATIVE_BUFFER); Pic p={}; if(nb&&nb->handle){ if(pic_get(d,(u64)b[i].image,&p)&&p.own)continue; VkDeviceMemory m=VK_NULL_HANDLE; VkResult r=import(d,nb->handle,nullptr,&m,b[i].image); if(!r)r=D(vkBindImageMemory)(d,b[i].image,m,0); if(r){ if(m)D(vkFreeMemory)(d,m,nullptr); return r; } pic_get(d,(u64)b[i].image,&p,true); pic_add(d,(u64)b[i].image,p.fmt?p.fmt:nb->handle->format,m); continue; } if(!b[i].memory)continue; if(VkResult r=D(vkBindImageMemory2)(d,1,b+i))return r; } return VK_SUCCESS; }
 API VkResult x_vkCreateImageView(VkDevice d,const VkImageViewCreateInfo*c,const VkAllocationCallbacks*a,VkImageView*o){ VkImageViewCreateInfo v=*c; Pic p={}; if(v.format==VK_FORMAT_UNDEFINED&&pic_get(d,(u64)v.image,&p))v.format=vkfmt(p.fmt); return D(vkCreateImageView)(d,&v,a,o); }
 // 25 and 36 are HarmonyOS' formats with red-difference first (NV21, what cameras give); Vulkan only knows the other order, so the two are exchanged here
 API VkResult x_vkCreateSamplerYcbcrConversion(VkDevice d,const VkSamplerYcbcrConversionCreateInfo*c,const VkAllocationCallbacks*a,VkSamplerYcbcrConversion*o){ VkSamplerYcbcrConversionCreateInfo v=*c; int e=ext_of(c->pNext); Without w(c->pNext); if(v.format==VK_FORMAT_UNDEFINED)v.format=vkfmt(e?e:24); if(e==25||e==36){ v.components.r=VK_COMPONENT_SWIZZLE_B; v.components.b=VK_COMPONENT_SWIZZLE_R; } v.pNext=w.head; return D(vkCreateSamplerYcbcrConversion)(d,&v,a,o); }
@@ -169,11 +187,33 @@ API VkResult x_vkQueueSignalReleaseImageOHOS(VkQueue q,u32 n,const VkSemaphore*w
   return r; }
 API VkResult x_vkSetFrontWindowStatusHUAWEI(VkDevice,void*){ return VK_SUCCESS; }
 // ---- instance and device ----
-API VkResult x_vkCreateInstance(const VkInstanceCreateInfo*c,const VkAllocationCallbacks*a,VkInstance*o){ if(!load())return VK_ERROR_INCOMPATIBLE_DRIVER; VkResult r=((PFN_vkCreateInstance)tu_gipa(nullptr,"vkCreateInstance"))(c,a,o); if(!r)inst=*o; else LOG(6,"instance: %{public}d",r); return r; }
+API VkResult x_vkCreateInstance(const VkInstanceCreateInfo*c,const VkAllocationCallbacks*a,VkInstance*o){ if(!load())return VK_ERROR_INCOMPATIBLE_DRIVER; VkResult r=((PFN_vkCreateInstance)tu_gipa(nullptr,"vkCreateInstance"))(c,a,o); if(!r)inst=*o; else { LOG(6,"instance: %{public}d",r); char w[32]; snprintf(w,sizeof w,"VkResult %d",(int)r); msh_gpu::logError("Vulkan instance",w); } return r; }
 static const VkExtensionProperties own[]={{"VK_OHOS_native_buffer",11},{"VK_OHOS_external_memory",1}};
 static const char*const need[]={"VK_KHR_external_memory_fd","VK_EXT_external_memory_dma_buf","VK_EXT_image_drm_format_modifier","VK_KHR_external_semaphore_fd","VK_KHR_external_fence_fd","VK_KHR_push_descriptor"};
 API VkResult x_vkEnumerateDeviceExtensionProperties(VkPhysicalDevice p,const char*layer,u32*n,VkExtensionProperties*o){ auto f=I(vkEnumerateDeviceExtensionProperties); u32 k=0; VkResult r=f(p,layer,&k,nullptr); if(r)return r; VkExtensionProperties*t=(VkExtensionProperties*)calloc(k+2,sizeof(VkExtensionProperties)); f(p,layer,&k,t); memcpy(t+k,own,sizeof own); k+=2; if(!o)*n=k; else { u32 c=*n<k?*n:k; memcpy(o,t,c*sizeof *t); *n=c; r=c<k?VK_INCOMPLETE:VK_SUCCESS; } free(t); return r; }
-API VkResult x_vkCreateDevice(VkPhysicalDevice p,const VkDeviceCreateInfo*c,const VkAllocationCallbacks*a,VkDevice*o){ bool wr=true; if(auto gf=I(vkGetPhysicalDeviceFeatures2)?I(vkGetPhysicalDeviceFeatures2):I(vkGetPhysicalDeviceFeatures2KHR)){ VkPhysicalDeviceRasterizationOrderAttachmentAccessFeaturesEXT rf={VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RASTERIZATION_ORDER_ATTACHMENT_ACCESS_FEATURES_EXT}; VkPhysicalDeviceFeatures2 f2={VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2,&rf}; gf(p,&f2); wr=rf.rasterizationOrderColorAttachmentAccess!=0; } VkDeviceCreateInfo k=*c; const char**e=(const char**)calloc(k.enabledExtensionCount+16,sizeof(char*)); u32 n=0; for(u32 i=0;i<c->enabledExtensionCount;i++)if(!strstr(c->ppEnabledExtensionNames[i],"_OHOS_")&&!strstr(c->ppEnabledExtensionNames[i],"_HUAWEI_"))e[n++]=c->ppEnabledExtensionNames[i]; for(auto*s:need){ bool have=false; for(u32 i=0;i<n;i++)have|=!strcmp(e[i],s); if(!have)e[n++]=s; } k.enabledExtensionCount=n; k.ppEnabledExtensionNames=e; if(auto g=I(vkGetDeviceProcAddr))__atomic_store_n(&tu_gdpa,g,__ATOMIC_RELEASE); VkResult r=I(vkCreateDevice)(p,&k,a,o); if(!r){ if(!devs.add(*o,wr))LOG(5,"device table full"); } else { LOG(6,"device: %{public}d",r); for(u32 i=0;i<n;i++)LOG(5,"asked for %{public}s",e[i]); } free(e); return r; }
+API VkResult x_vkCreateDevice(VkPhysicalDevice p,const VkDeviceCreateInfo*c,const VkAllocationCallbacks*a,VkDevice*o){
+  u32 ec=0; VkExtensionProperties*avail=nullptr;
+  if(auto ef=I(vkEnumerateDeviceExtensionProperties); ef&&!ef(p,nullptr,&ec,nullptr)&&ec){ avail=(VkExtensionProperties*)calloc(ec,sizeof(VkExtensionProperties)); if(avail)ef(p,nullptr,&ec,avail); }
+  auto has=[&](const char*s){ if(!avail)return true; for(u32 i=0;i<ec;i++)if(!strcmp(avail[i].extensionName,s))return true; return false; };
+  VkDeviceCreateInfo k=*c; const char**e=(const char**)calloc(k.enabledExtensionCount+16,sizeof(char*)); u32 n=0;
+  for(u32 i=0;i<c->enabledExtensionCount;i++){ const char*s=c->ppEnabledExtensionNames[i]; if(!strstr(s,"_OHOS_")&&!strstr(s,"_HUAWEI_")&&(!android_vk||has(s)))e[n++]=s; }
+  for(auto*s:need){ if(android_vk&&!has(s))continue; bool have=false; for(u32 i=0;i<n;i++)have|=!strcmp(e[i],s); if(!have)e[n++]=s; }
+  VkPhysicalDeviceRasterizationOrderAttachmentAccessFeaturesEXT ro={VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RASTERIZATION_ORDER_ATTACHMENT_ACCESS_FEATURES_EXT};
+  // Whether attachments may be read in the order of drawing: devices.h keeps it for each device
+  bool roaa=!android_vk; if(!android_vk)if(auto gf=I(vkGetPhysicalDeviceFeatures2)?I(vkGetPhysicalDeviceFeatures2):I(vkGetPhysicalDeviceFeatures2KHR)){ VkPhysicalDeviceRasterizationOrderAttachmentAccessFeaturesEXT rf={VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RASTERIZATION_ORDER_ATTACHMENT_ACCESS_FEATURES_EXT}; VkPhysicalDeviceFeatures2 f2={VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2,&rf}; gf(p,&f2); roaa=rf.rasterizationOrderColorAttachmentAccess!=0; }
+  if(android_vk&&has(VK_EXT_RASTERIZATION_ORDER_ATTACHMENT_ACCESS_EXTENSION_NAME)){
+    VkPhysicalDeviceRasterizationOrderAttachmentAccessFeaturesEXT q={VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RASTERIZATION_ORDER_ATTACHMENT_ACCESS_FEATURES_EXT};
+    VkPhysicalDeviceFeatures2 f2={VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2,&q};
+    if(auto gf=I(vkGetPhysicalDeviceFeatures2))gf(p,&f2);
+    if(q.rasterizationOrderColorAttachmentAccess){
+      roaa=true;
+      const char*ext=VK_EXT_RASTERIZATION_ORDER_ATTACHMENT_ACCESS_EXTENSION_NAME;
+      bool have=false; for(u32 i=0;i<n;i++)have|=!strcmp(e[i],ext); if(!have)e[n++]=ext;
+      if(!find(k.pNext,ro.sType)){ ro.pNext=(void*)k.pNext; ro.rasterizationOrderColorAttachmentAccess=VK_TRUE; k.pNext=&ro; }
+    }
+  }
+  free(avail);
+  k.enabledExtensionCount=n; k.ppEnabledExtensionNames=e; if(auto g=I(vkGetDeviceProcAddr))__atomic_store_n(&tu_gdpa,g,__ATOMIC_RELEASE); VkResult r=I(vkCreateDevice)(p,&k,a,o); if(!r){ if(!phys0)phys0=p; if(!devs.add(*o,roaa))LOG(5,"device table full"); } else { LOG(6,"device: %{public}d",r); for(u32 i=0;i<n;i++)LOG(5,"asked for %{public}s",e[i]); } free(e); return r; }
 API void x_vkGetDeviceQueue(VkDevice d,u32 fam,u32 i,VkQueue*o){ auto go=D_ON(d,vkGetDeviceQueue); if(!go){ if(o)*o=VK_NULL_HANDLE; return; } go(d,fam,i,o); if(o&&*o)devs.bind_queue(d,*o); }
 API void x_vkGetDeviceQueue2(VkDevice d,const VkDeviceQueueInfo2*info,VkQueue*o){ auto go=D_ON(d,vkGetDeviceQueue2); if(!go){ if(o)*o=VK_NULL_HANDLE; return; } go(d,info,o); if(o&&*o)devs.bind_queue(d,*o); }
 #include "blur.h"
@@ -182,7 +222,30 @@ API void x_vkDestroyDevice(VkDevice d,const VkAllocationCallbacks*a){ auto g=__a
 // A shader that reads the pixel it draws over (an input attachment that is also the target): DDGR counts the edges of its paths that way, triangle over triangle.
 // Huawei's GPU keeps their order by itself, others only where the pipeline asks for it; without it icons and other paths vanish.
 static VkShaderModule fetchers[256]; static struct Cnt{ int v; void operator++(int){ __atomic_add_fetch(&v,1,__ATOMIC_ACQ_REL); } void operator--(int){ __atomic_sub_fetch(&v,1,__ATOMIC_ACQ_REL); } operator int(){ return __atomic_load_n(&v,__ATOMIC_ACQUIRE); } } nfetch;
-API VkResult x_vkCreateShaderModule(VkDevice d,const VkShaderModuleCreateInfo*c,const VkAllocationCallbacks*a,VkShaderModule*o){ VkResult r=D(vkCreateShaderModule)(d,c,a,o); if(!r)for(size_t i=5;i<c->codeSize/4;){ u32 w=c->pCode[i],len=w>>16,op=w&0xffff; if(!len||i+len>c->codeSize/4)break; if(op==17&&len>=2&&c->pCode[i+1]==40){ for(auto&f:fetchers){ VkShaderModule z=VK_NULL_HANDLE; if(__atomic_compare_exchange_n(&f,&z,*o,false,__ATOMIC_ACQ_REL,__ATOMIC_RELAXED)){ nfetch++; break; } } break; } if(op!=17&&op!=10&&op!=11&&op!=14)break; i+=len; } return r; }
+API VkResult x_vkCreateShaderModule(VkDevice d,const VkShaderModuleCreateInfo*c,const VkAllocationCallbacks*a,VkShaderModule*o){
+  bool fetcher=false; const size_t words=c->codeSize/4;
+  for(size_t i=5;i<words;){ u32 w=c->pCode[i],len=w>>16,op=w&0xffff; if(!len||i+len>words)break; if(op==17&&len>=2&&c->pCode[i+1]==40){ fetcher=true; break; } if(op!=17&&op!=10&&op!=11&&op!=14)break; i+=len; }
+  // DDGR's stencil-in-color shaders load a UNORM8 attachment cleared to 127/255 into a mediump (RelaxedPrecision) vec4
+  // and compute ceil(x * 255) - 127. On FP16-honoring GPUs (PowerVR), fp16(127/255)=2040/4096 -> *255=127.00195 -> ceil=128,
+  // inverting every vector path icon. Strip RelaxedPrecision decorations on InputAttachment shaders when using Android Vulkan.
+  u32*patched=nullptr; VkShaderModuleCreateInfo mod=*c;
+  if(fetcher&&android_vk&&words>5){
+    patched=(u32*)malloc(c->codeSize);
+    if(patched){
+      memcpy(patched,c->pCode,5*4); size_t out=5,i=5; bool changed=false;
+      while(i<words){
+        u32 w=c->pCode[i],op=w&0xffffu,len=w>>16;
+        if(!len||i+len>words){ free(patched); patched=nullptr; break; }
+        if((op==71&&len==3&&c->pCode[i+2]==0)||(op==72&&len==4&&c->pCode[i+3]==0)){ changed=true; i+=len; continue; }
+        memcpy(patched+out,c->pCode+i,len*4); out+=len; i+=len;
+      }
+      if(patched&&changed){ mod.pCode=patched; mod.codeSize=out*4; }
+    }
+  }
+  VkResult r=D(vkCreateShaderModule)(d,&mod,a,o);
+  free(patched);
+  if(!r&&fetcher)for(auto&f:fetchers){ VkShaderModule z=VK_NULL_HANDLE; if(__atomic_compare_exchange_n(&f,&z,*o,false,__ATOMIC_ACQ_REL,__ATOMIC_RELAXED)){ nfetch++; break; } }
+  return r; }
 API void x_vkDestroyShaderModule(VkDevice d,VkShaderModule m,const VkAllocationCallbacks*a){ if(m&&nfetch)for(auto&f:fetchers)if(__atomic_load_n(&f,__ATOMIC_ACQUIRE)==m){ __atomic_store_n(&f,(VkShaderModule)VK_NULL_HANDLE,__ATOMIC_RELEASE); nfetch--; } D(vkDestroyShaderModule)(d,m,a); }
 API VkResult x_vkCreateGraphicsPipelines(VkDevice d,VkPipelineCache pc,u32 n,const VkGraphicsPipelineCreateInfo*ci,const VkAllocationCallbacks*a,VkPipeline*o){ if(!devs.roaa_of(d)||!nfetch||n>16)return D(vkCreateGraphicsPipelines)(d,pc,n,ci,a,o); VkGraphicsPipelineCreateInfo k[16]; VkPipelineColorBlendStateCreateInfo b[16]; for(u32 i=0;i<n;i++){ k[i]=ci[i]; bool reads=false; for(u32 j=0;j<k[i].stageCount;j++)if(k[i].pStages[j].stage==VK_SHADER_STAGE_FRAGMENT_BIT&&k[i].pStages[j].module)for(auto&f:fetchers)reads|=__atomic_load_n(&f,__ATOMIC_ACQUIRE)==k[i].pStages[j].module; if(reads&&k[i].pColorBlendState){ b[i]=*k[i].pColorBlendState; b[i].flags|=VK_PIPELINE_COLOR_BLEND_STATE_CREATE_RASTERIZATION_ORDER_ATTACHMENT_ACCESS_BIT_EXT; k[i].pColorBlendState=&b[i]; } } return D(vkCreateGraphicsPipelines)(d,pc,n,k,a,o); }
 

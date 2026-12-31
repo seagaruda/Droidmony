@@ -34,7 +34,7 @@ Droidmony starts HUAWEI's own HarmonyOS 7 on your Android phone. Its programs ru
 
 These are the next things to work on, in no fixed order. Help is welcome.
 
-- **GPUs other than Adreno and Mali.** Phones with Xclipse or PowerVR cannot run HarmonyOS yet, nor can older Mali GPUs such as G57, G68, G77 and G78 ([the list](docs/mali.md)).
+- **Some GPUs.** Phones with Xclipse have not been tried, and older Mali GPUs such as G57, G68, G77 and G78 cannot run HarmonyOS yet ([the list](docs/mali.md)). The PowerVR of the Pixel 10 (Tensor G5) is [on trial](docs/powervr.md), and so is the Maleoon of HUAWEI's Kirin 9000S and later ([notes](docs/maleoon.md)).
 - **Downloads from AppGallery, Petal Maps, and DroiTong.** AppGallery and Petal Maps' online tiles/search ask for a hardware attestation certificate that only HUAWEI's own devices carry ([why](docs/appgallery.md)). Signing in with a HUAWEI ID works, `.hap` files can be installed from Droidmony, and web or third-party map apps can be used instead. **DroiTong** hits the same attestation check and also relies on Huawei's kernel-level Android compatibility container (`anco_hmos`), so nesting Android inside a rootless HarmonyOS-on-Android container is not supported (Droidmony has already tried its best to optimize the experience — please install APKs directly on your Android host).
 - **Calls and SMS.** The SIM's status is shown, but HarmonyOS cannot use it to call or text.
 - **Bluetooth and NFC.**
