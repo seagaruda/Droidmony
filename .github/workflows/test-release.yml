@@ -1,0 +1,44 @@
+# Puts the package of a finished test build where a phone can fetch it without signing in to GitHub: a pre-release. It runs when this file changes, for the build that is named here
+name: Test release
+on:
+  push:
+    branches: [maleoon910-vkbridge]
+    paths: [".github/workflows/test-release.yml"]
+permissions:
+  contents: write
+  actions: read
+jobs:
+  publish:
+    name: Pre-release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      BUILD: "52961781134"
+      COMMIT: 2dcabf1f4d2589ef5ce0d072e34e2860359b6e53
+      TAG: maleoon910-test1
+      TITLE: Droidmony 910 测试版 1
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: The package of that build, and of no other
+        run: |
+          [ "$(gh run view "$BUILD" --json headSha,conclusion --jq '.headSha + " " + .conclusion')" = "$COMMIT success" ]
+          gh run download "$BUILD" -n apk -D out
+          mv out/droidmony.apk "out/Droidmony-910-${TAG##*-}.apk"
+          T=$(ls -d "$ANDROID_HOME"/build-tools/* | tail -1)
+          "$T/aapt2" dump badging out/*.apk | grep -E '^package|application-label:'
+          "$T/apksigner" verify --print-certs out/*.apk | grep -i 'sha-256' | head -1
+          ls -l out
+      - name: Publish it
+        run: |
+          cat > notes.md <<END
+          非官方测试版，只给 GPU 是 Maleoon 910 的手机试用，不是原项目 NarYuki/Droidmony 的发布版。
+
+          **目前只在电脑的模拟驱动上测过，还没在任何真机上跑过，可能黑屏或启动失败。**
+
+          - 应用名是“Droidmony 910”，和官方版并存。
+          - 源码：本仓库 \`maleoon910-vkbridge\` 分支，提交 ${COMMIT}。
+          - APK 的 SHA-256：\`$(sha256sum out/*.apk | cut -d' ' -f1)\`
+          END
+          gh release create "$TAG" out/*.apk --target "$COMMIT" --prerelease --latest=false --title "$TITLE" --notes-file notes.md
+          gh release view "$TAG" --json url,isPrerelease,isDraft,tagName,targetCommitish,assets,body

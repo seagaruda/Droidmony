@@ -3,7 +3,7 @@ name: Build
 on:
   push:
     branches: [main, maleoon910-vkbridge]
-    paths-ignore: ["**.md", ".github/ISSUE_TEMPLATE/**"]
+    paths-ignore: ["**.md", ".github/ISSUE_TEMPLATE/**", ".github/workflows/test-release.yml"]
   pull_request: # always, because main waits for these checks; where only texts have changed the app is left out
   workflow_dispatch:
   workflow_call:
