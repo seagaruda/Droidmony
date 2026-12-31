@@ -80,6 +80,7 @@ struct MemConfig {
     bool feedback = true;         // and transform feedback
     bool old = false;             // it is of Vulkan 1.2 or before, and may not be asked about later formats
     bool hdrAstc = false;
+    bool apart = false;           // the planes of a linear video picture may be bound one by one
     PFN_vkGetAndroidHardwareBufferPropertiesANDROID describe = nullptr; // of a device
 };
 constexpr uint32_t huawei = 0x19e5;
@@ -165,6 +166,11 @@ static MemConfig probePhysical(VkPhysicalDevice pd) {
     cfg.passes = props.apiVersion < VK_API_VERSION_1_3 && !hasExt(VK_KHR_DYNAMIC_RENDERING_EXTENSION_NAME) && (props.apiVersion >= VK_API_VERSION_1_2 || hasExt(VK_KHR_CREATE_RENDERPASS_2_EXTENSION_NAME));
     cfg.feedback = hasExt(VK_EXT_TRANSFORM_FEEDBACK_EXTENSION_NAME);
     cfg.old = props.apiVersion < VK_API_VERSION_1_3;
+    if (cfg.lent) {
+        VkFormatProperties video{};
+        vkGetPhysicalDeviceFormatProperties(pd, VK_FORMAT_G8_B8R8_2PLANE_420_UNORM, &video);
+        cfg.apart = video.linearTilingFeatures & VK_FORMAT_FEATURE_DISJOINT_BIT;
+    }
     cfg.hdrAstc = hasExt(VK_EXT_TEXTURE_COMPRESSION_ASTC_HDR_EXTENSION_NAME);
     if (props.limits.nonCoherentAtomSize > 0) cfg.atomSize = props.limits.nonCoherentAtomSize;
     LOG("GPU %s (vendor=0x%x driver=0x%x) api=%u.%u.%u memTypes=%u cached=%u(coh=%d) coherent=%u direct=%d lent=%d passes=%d atom=%llu",

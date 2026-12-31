@@ -253,8 +253,9 @@ static VkResult lentLinear(VkImage& image, VkDeviceSize bytes, uint32_t& types) 
     bool fits = false;
     VkSubresourceLayout first[2]{};
     VkResult r = VK_ERROR_FORMAT_NOT_SUPPORTED;
+    const bool each = n > 1 && l.planes > 1 && configOf(l.device).apart;
     for (auto& t : all) {
-        if (!t.width || (t.apart && (n < 2 || !l.planes)) || (&t >= all + 2 && wide == l.as.extent.width)) continue;
+        if (!t.width || (t.apart && !each) || (&t >= all + 2 && wide == l.as.extent.width)) continue;
         VkImageCreateInfo c = l.as;
         c.tiling = VK_IMAGE_TILING_LINEAR;
         c.extent.width = t.width;
