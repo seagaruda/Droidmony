@@ -398,7 +398,7 @@ static bool instead(Wire& w, AAllocateMemory& a, int64_t& r) {
     r = VK_ERROR_OUT_OF_DEVICE_MEMORY;
     const auto& kind = v.isDirectCoherent ? cfg.shared.direct : cfg.shared.cached;
     VkAndroidHardwareBufferPropertiesANDROID p{VK_STRUCTURE_TYPE_ANDROID_HARDWARE_BUFFER_PROPERTIES_ANDROID};
-    if (v.pages->makeShared((v.size + 4095) & ~4095ull, kind.use) && !(r = cfg.describe(a.device, v.pages->buffer, &p))) {
+    if (v.pages->makeShared((v.size + 4095) & ~4095ull, kind.use, !kind.coherent) && !(r = cfg.describe(a.device, v.pages->buffer, &p))) {
         lent::take<void>(c, VK_STRUCTURE_TYPE_MEMORY_DEDICATED_ALLOCATE_INFO);
         do {
             VkImportAndroidHardwareBufferInfoANDROID in{VK_STRUCTURE_TYPE_IMPORT_ANDROID_HARDWARE_BUFFER_INFO_ANDROID, c->pNext, v.pages->buffer};
@@ -426,7 +426,7 @@ static bool lentRanges(bool upload, VkDevice d, uint32_t n, const VkMappedMemory
         for (uint32_t i = 0; i < n; i++) {
             auto it = allocations.find(p[i].memory);
             if (it == allocations.end() || !it->second.isLent) rest.push_back(p[i]);
-            else if (!it->second.backingCoherent) lent::help(it->second.pages->fd, !upload);
+            else if (auto& m = it->second; !m.backingCoherent && p[i].offset < m.size) lent::help(m.pages->fd, m.pages->cpu, p[i].offset, std::min(p[i].size, m.size - p[i].offset), !upload); // VK_WHOLE_SIZE is the largest number
         }
     }
     if (rest.size() == n) return false;

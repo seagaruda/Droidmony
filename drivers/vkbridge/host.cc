@@ -231,12 +231,13 @@ struct Pages {
     uint64_t size = 0;
     void* cpu = MAP_FAILED;
     AHardwareBuffer* buffer = nullptr;
-    bool makeShared(uint64_t n, uint64_t use) {
+    bool makeShared(uint64_t n, uint64_t use, bool seen) { // seen: this program has to look after its caches (lent::help)
         buffer = lent::bytes(n, use);
         int file = lent::memoryOf(buffer, n);
         fd = file < 0 ? -1 : fcntl(file, F_DUPFD_CLOEXEC, 3);
         size = n;
-        return fd >= 0;
+        if (seen && fd >= 0) cpu = mmap(nullptr, n, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+        return fd >= 0 && (!seen || cpu != MAP_FAILED);
     }
     bool makeMemfd(uint64_t n) {
         if (!n || n > (2ull << 30)) return false;
@@ -515,7 +516,7 @@ struct Wire : Cursor {
         }
         a.offset = off; a.length = size; a.gpu = p;
         if (a.isLent) {
-            if (!a.backingCoherent) lent::help(a.pages->fd, true);
+            if (!a.backingCoherent) lent::help(a.pages->fd, a.pages->cpu, a.offset, a.length, true);
         } else if (a.isDirectCoherent) {
             if (!a.backingCoherent) {
                 auto range = a.alignedRange(mem);
@@ -533,7 +534,7 @@ struct Wire : Cursor {
         if (it == allocations.end()) return;
         auto& a = it->second;
         if (a.isLent) {
-            if (a.gpu && !a.backingCoherent) lent::help(a.pages->fd, false);
+            if (a.gpu && !a.backingCoherent) lent::help(a.pages->fd, a.pages->cpu, a.offset, a.length, false);
         } else if (a.isDirectCoherent && a.gpu) {
             if (!a.backingCoherent) {
                 auto range = a.alignedRange(mem);
@@ -560,7 +561,7 @@ struct Wire : Cursor {
             if (device != a.device || !a.gpu || !a.automatic()) continue;
             if (a.direct()) {
                 if (a.backingCoherent) continue;
-                if (a.isLent) { lent::help(a.pages->fd, !upload); continue; }
+                if (a.isLent) { lent::help(a.pages->fd, a.pages->cpu, a.offset, a.length, !upload); continue; }
                 batch[nb++] = a.alignedRange(mem);
                 if (nb == 64) {
                     if (upload) vkFlushMappedMemoryRanges(device, nb, batch);

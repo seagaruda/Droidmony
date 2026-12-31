@@ -70,14 +70,31 @@ static AHardwareBuffer* bytes(uint64_t n, uint64_t use) {
     AHardwareBuffer* b = nullptr;
     return n && n <= UINT32_MAX && !AHardwareBuffer_allocate(&d, &b) ? b : nullptr;
 }
-// The kernel's word for a program that is about to use the memory (begin), or has done so. It is for all of the buffer: what the processor has written, but not yet given away, has to go to memory first, or the beginning would throw it away
-static bool help(int fd, bool begin) {
+// Memory that the processor keeps in its caches and the GPU does not look into: what was written there goes to memory (end), and what is to be read is forgotten there first (begin), written lines not without going to memory.
+// Line by line and only where it is wanted. The kernel's way (DMA_BUF_IOCTL_SYNC) is for all of a buffer, and in two steps: what another thread writes between them, anywhere in the buffer, would be lost
+static bool help(int fd, void* map, uint64_t from, uint64_t n, bool begin) {
+#ifdef __aarch64__
+    (void)fd;
+    if (map == MAP_FAILED) return false;
+    uint64_t about;
+    asm("mrs %0, ctr_el0" : "=r"(about));
+    const uintptr_t line = 4u << (about >> 16 & 15), end = uintptr_t(map) + from + n;
+    asm volatile("dsb sy" ::: "memory");
+    for (uintptr_t p = (uintptr_t(map) + from) & ~(line - 1); p < end; p += line) {
+        if (begin) asm volatile("dc civac, %0" :: "r"(p) : "memory");
+        else asm volatile("dc cvac, %0" :: "r"(p) : "memory");
+    }
+    asm volatile("dsb sy" ::: "memory");
+    return true;
+#else // another processor: only in tests
+    (void)map; (void)from; (void)n;
     auto say = [&](uint64_t flags) {
         int r;
         do r = ioctl(fd, _IOW('b', 0, uint64_t), &flags); while (r < 0 && (errno == EINTR || errno == EAGAIN));
         return !r;
     };
     return say(3 | 4) && (!begin || say(3));
+#endif
 }
 
 // The app's door: it is told the number of a dma-buf and sends the buffer
@@ -180,7 +197,7 @@ public:
         if (vkAllocateCommandBuffers(device, &a, &commands)) { snprintf(why, sizeof why, "no commands"); return false; }
         return true;
     }
-    // This program writes, the GPU copies, this program reads what it had read before, three times. 1: all right, 0: one of them saw old values, -1: it cannot be done. helped: with the kernel's help around it
+    // This program writes, the GPU copies, this program reads what it had read before, three times. 1: all right, 0: one of them saw old values, -1: it cannot be done. helped: with help() around it
     int run(uint64_t use, bool helped, uint32_t& type) {
         constexpr uint32_t half = 1u << 17, words = half / 4;
         auto* b = bytes(2 * half, use);
@@ -213,14 +230,14 @@ public:
             verdict = 1;
             for (uint32_t round = 0; round < 3 && verdict == 1; round++) {
                 uint32_t sum = 0, first = words, seen = 0;
-                if (helped) help(fd, true);
+                if (helped) help(fd, map, 0, 2 * half, true);
                 for (uint32_t i = 0; i < words; i++) { cpu[i] = pattern(round, i); cpu[words + i] = ~pattern(round, i); }
                 for (uint32_t i = 0; i < words; i++) sum += cpu[words + i];
-                if (helped) help(fd, false);
+                if (helped) help(fd, map, 0, 2 * half, false);
                 if ((r = copy(buffer, half))) { snprintf(why, sizeof why, "the copy failed (%d, %x)", r, sum); verdict = -1; break; }
-                if (helped) help(fd, true);
+                if (helped) help(fd, map, 0, 2 * half, true);
                 for (uint32_t i = 0; i < words; i++) if (cpu[words + i] != pattern(round, i)) { if (first == words) first = i, seen = cpu[words + i]; verdict = 0; }
-                if (helped) help(fd, false);
+                if (helped) help(fd, map, 0, 2 * half, false);
                 if (!verdict) snprintf(why, sizeof why, "round %u: word %u is %08x, not %08x", round, first, seen, pattern(round, first));
             }
             if (verdict == 1) snprintf(why, sizeof why, "type %u of %x", t, bits);
@@ -265,7 +282,7 @@ static Shared probe(VkPhysicalDevice gpu) {
         if (slow == 1) { s.type = two; s.direct = {rarely, false, true}; s.cached = helped == 1 && one == two ? Kind{often, true, false} : s.direct; }
         else if (helped == 1) { s.type = one; s.direct = s.cached = {often, true, false}; }
     }
-    LOG("memory used together: %s; often used: %s; rarely: %s; often, helped: %s", !s.good() ? "NOT possible, everything is copied" : s.direct.coherent ? s.direct.cached ? "cached and coherent" : "coherent" : "with the kernel's help", said[0], said[1], said[2]);
+    LOG("memory used together: %s; often used: %s; rarely: %s; often, helped: %s", !s.good() ? "NOT possible, everything is copied" : s.direct.coherent ? s.direct.cached ? "cached and coherent" : "coherent" : "caches looked after", said[0], said[1], said[2]);
     return s;
 }
 } // namespace lent

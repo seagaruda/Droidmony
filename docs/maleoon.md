@@ -9,7 +9,7 @@ The Mate 60, Pura 70, Mate X5 and their successors have a GPU of HUAWEI's own, t
 | The driver has no | What takes its place |
 |---|---|
 | import of dma-bufs | Every buffer of HarmonyOS' is made by the app as a buffer of Android's, and lent to the program that draws (`native/screen.cc`, `drivers/vkbridge/lent.h`). HarmonyOS goes on naming it by its dma-buf |
-| import of a program's memory | Memory that a program maps is a buffer of Android's, too: plain bytes. A short trial at the start tells whether processor and GPU see each other's writes at once; if not, the kernel helps, and if that does not work either, everything is copied, slowly |
+| import of a program's memory | Memory that a program maps is a buffer of Android's, too: plain bytes. A short trial at the start tells whether processor and GPU see each other's writes at once; if not, the bridge looks after the processor's caches, and if that does not work either, everything is copied, slowly |
 | push descriptors | The blur names its pictures in ordinary sets (`drivers/vulkan/blur.h`) |
 | dynamic rendering, the only way in which OpenGL (Mesa's zink: web pages, many games) draws | The bridge makes render passes and framebuffers of it (`drivers/vkbridge/passes.h`) |
 | empty descriptors, `maintenance5`, instance divisors, transform feedback | zink does without them (`drivers/mesa/mesa.patch`). A divisor above 1 is taken for 1; what is captured is written by the vertex shader, or not at all if that may not write |
