@@ -21,7 +21,7 @@ namespace lent {
 constexpr auto dmaBuf = VK_EXTERNAL_MEMORY_HANDLE_TYPE_DMA_BUF_BIT_EXT;
 constexpr auto androids = VK_EXTERNAL_MEMORY_HANDLE_TYPE_ANDROID_HARDWARE_BUFFER_BIT_ANDROID;
 // What HarmonyOS' side is told that there is, and what the driver is asked for instead
-constexpr const char* promised[] = {VK_KHR_EXTERNAL_MEMORY_FD_EXTENSION_NAME, VK_EXT_EXTERNAL_MEMORY_DMA_BUF_EXTENSION_NAME};
+constexpr const char* promised[] = {VK_KHR_EXTERNAL_MEMORY_FD_EXTENSION_NAME, VK_EXT_EXTERNAL_MEMORY_DMA_BUF_EXTENSION_NAME, VK_EXT_IMAGE_DRM_FORMAT_MODIFIER_EXTENSION_NAME}; // of the last only that rows lie one after the other
 constexpr const char* needed[] = {VK_ANDROID_EXTERNAL_MEMORY_ANDROID_HARDWARE_BUFFER_EXTENSION_NAME, VK_EXT_QUEUE_FAMILY_FOREIGN_EXTENSION_NAME};
 static bool isPromised(const char* name) {
     for (auto* p : promised) if (!strcmp(p, name)) return true;
@@ -70,12 +70,14 @@ static AHardwareBuffer* bytes(uint64_t n, uint64_t use) {
     AHardwareBuffer* b = nullptr;
     return n && n <= UINT32_MAX && !AHardwareBuffer_allocate(&d, &b) ? b : nullptr;
 }
-// The kernel's word for a program that is about to use the memory (begin), or has done so
+// The kernel's word for a program that is about to use the memory (begin), or has done so. It is for all of the buffer: what the processor has written, but not yet given away, has to go to memory first, or the beginning would throw it away
 static bool help(int fd, bool begin) {
-    uint64_t flags = 3 | (begin ? 0 : 4);
-    int r;
-    do r = ioctl(fd, _IOW('b', 0, uint64_t), &flags); while (r < 0 && (errno == EINTR || errno == EAGAIN));
-    return !r;
+    auto say = [&](uint64_t flags) {
+        int r;
+        do r = ioctl(fd, _IOW('b', 0, uint64_t), &flags); while (r < 0 && (errno == EINTR || errno == EAGAIN));
+        return !r;
+    };
+    return say(3 | 4) && (!begin || say(3));
 }
 
 // The app's door: it is told the number of a dma-buf and sends the buffer

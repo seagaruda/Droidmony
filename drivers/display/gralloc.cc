@@ -15,20 +15,21 @@ static u32 bpp(u32 f){ switch(f){ case 0:case 40:return 1; case 3:case 4:case 5:
 // Format 38 is plain bytes, as long as "wide": pictures compressed for the GPU (ASTC: animated wallpapers, icons) come as one row of millions of them.
 // On non-Mali Android Vulkan GPUs (e.g. Pixel 10 PowerVR) where YUV lacks DRM format modifiers, VK_IMAGE_TILING_LINEAR uses tight row pitch (width * bpp).
 static bool tight_yuv(){ static int k=-1; if(k<0)k=msh_gpu::detect()==msh_gpu::Backend::Android&&access("/dev/mali0",F_OK)!=0; return k; }
+static bool lent(); static u32 lent_row; // what the rows of pictures have to be multiples of there that Android has no format for
 static bool layout(const AllocInfo&a,u32*stride,u64*size){ if(!a.w||!a.h||(a.format!=38&&(a.w>65536||a.h>65536)))return false; u32 h=(a.h+1)&~1u; bool ty=tight_yuv(); switch(a.format){
   case 24:case 25:case 28:case 29: *stride=ty?((a.w+1)&~1u):((a.w+255)&~255u); *size=(u64)*stride*h*3/2; break; case 35:case 36: *stride=ty?(((a.w+1)&~1u)*2):((a.w*2+255)&~255u); *size=(u64)*stride*h*3/2; break;
   case 22:case 23:case 26:case 27: *stride=ty?((a.w+1)&~1u):((a.w+255)&~255u); *size=(u64)*stride*h*2; break; case 38: *stride=a.w; *size=(u64)a.w*a.h; break;
   default:
-    *stride=d_plain(a.usage)?d_tight(a.w*bpp(a.format),bpp(a.format)):d_row(a.w*bpp(a.format),bpp(a.format));
-    *size=(u64)*stride*a.h; } if(a.expected>*size)*size=a.expected; return *size<(1ull<<31); }
+    *stride=d_plain(a.usage)?d_tight(a.w*bpp(a.format),bpp(a.format)):d_row(a.w*bpp(a.format),bpp(a.format)); if(lent()&&!d_store(a.format))*stride=a.w*bpp(a.format);
+    *size=(u64)*stride*a.h; } if(a.format!=38&&lent()&&!d_store(a.format)&&lent_row>1){ u32 s=(*stride+lent_row-1)&~(lent_row-1); *size=*size / *stride*s; *stride=s; } if(a.expected>*size)*size=a.expected; return *size<(1ull<<31); }
 // Behind the bridge the GPU may be one whose driver takes nothing but Android's buffers (HUAWEI's Maleoon, drivers/vkbridge/lent.h). The app then makes all of them and lends them to it, those that are never shown, too
-static bool lent(){ static int k=-1; if(k>=0)return k; if(msh_gpu::detect()!=msh_gpu::Backend::Android)return k=0; DMsg m; memset(&m,0,D_HEAD); m.type=D_LENT; if(!ask(m,nullptr))return false; k=m.n==1; HiLogPrint(3,4,0xD001400,"mshbuf","buffers of Android's only: %{public}d",k); return k; }
+static bool lent(){ static int k=-1; if(k>=0)return k; if(msh_gpu::detect()!=msh_gpu::Backend::Android)return k=0; DMsg m; memset(&m,0,D_HEAD); m.type=D_LENT; if(!ask(m,nullptr))return false; lent_row=m.n==1&&!(m.stride&(m.stride-1))?m.stride:0; k=m.n==1; HiLogPrint(3,4,0xD001400,"mshbuf","buffers of Android's only: %{public}d",k); return k; }
 static void let_go(int fd,u32 fmt,u64 usage){ if(lent())app_told(D_FREE,fd); else screen_free(fd,fmt,usage); }
 struct Buffers {
   virtual ~Buffers(){}
   virtual int32_t AllocMem(const AllocInfo&a,BufferHandle*&out)const{ out=nullptr; u32 st; u64 sz; if(!layout(a,&st,&sz)||!sz)return BAD;
     int meta=msh_buffer::allocate_metadata(); if(meta<0)return -6;
-    int fd=!lent()?screen_alloc(a.w,a.h,a.format,a.usage,st,sz):d_store(a.format)?app_alloc(a.w,a.h,a.format,a.usage,st,sz):app_plain(sz,true); if(fd<0)fd=plain_alloc(sz); if(fd<0){ HiLogPrint(3,6,0xD001400,"mshbuf","%{public}ux%{public}u format %{public}u: %{public}d",a.w,a.h,a.format,errno); close(meta); return -6; }
+    int fd=!lent()?screen_alloc(a.w,a.h,a.format,a.usage,st,sz):d_store(a.format)?app_alloc(a.w,a.h,a.format,a.usage,st,sz):app_plain(sz+65536,true); /* a driver may want more behind a linear image than its rows */ if(fd<0)fd=plain_alloc(sz); if(fd<0){ HiLogPrint(3,6,0xD001400,"mshbuf","%{public}ux%{public}u format %{public}u: %{public}d",a.w,a.h,a.format,errno); close(meta); return -6; }
     auto*h=(BufferHandle*)calloc(1,sizeof(BufferHandle)+2*sizeof(int));
     if(!h){ let_go(fd,a.format,a.usage); close(fd); close(meta); return -6; }
     h->reserveFds=1; h->reserveInts=1; h->reserve[0]=meta; h->reserve[1]=msh_buffer::tag;

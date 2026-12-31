@@ -108,7 +108,42 @@ extern "C" __attribute__((visibility("default"))) void android_vk_spawn(int s, u
     else if (status) WARN("worker %d ended with code %d", child, WEXITSTATUS(status));
 }
 
-// Whether Android's driver takes buffers of Android's, but no dma-bufs: 1 or 0
+// The rows of a linear image are multiples of so many bytes. HarmonyOS' video pictures have to lie like that (drivers/display/gralloc.cc), as nobody can tell the driver how they do
+static uint32_t rowsOf(VkPhysicalDevice gpu) {
+    float one = 1;
+    VkDeviceQueueCreateInfo q{VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO, nullptr, 0, 0, 1, &one};
+    VkDeviceCreateInfo c{VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO};
+    c.queueCreateInfoCount = 1; c.pQueueCreateInfos = &q;
+    VkDevice d{};
+    if (VkResult r = vkCreateDevice(gpu, &c, nullptr, &d)) { WARN("rows of linear images: no device (%d)", r); return 64; }
+    VkFormatProperties about[2]{};
+    auto row = [&](VkFormat f, uint32_t width) {
+        VkImageCreateInfo i{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
+        i.imageType = VK_IMAGE_TYPE_2D; i.format = f; i.extent = {width, 64, 1}; i.mipLevels = i.arrayLayers = 1;
+        i.samples = VK_SAMPLE_COUNT_1_BIT; i.tiling = VK_IMAGE_TILING_LINEAR; i.usage = VK_IMAGE_USAGE_SAMPLED_BIT;
+        VkImage image{};
+        if (vkCreateImage(d, &i, nullptr, &image)) return 0u;
+        VkImageSubresource s{VkImageAspectFlags(f == VK_FORMAT_R8_UNORM ? VK_IMAGE_ASPECT_COLOR_BIT : VK_IMAGE_ASPECT_PLANE_0_BIT), 0, 0};
+        VkSubresourceLayout l{};
+        vkGetImageSubresourceLayout(d, image, &s, &l);
+        vkDestroyImage(d, image, nullptr);
+        return uint32_t(l.rowPitch);
+    };
+    constexpr VkFormat formats[] = {VK_FORMAT_G8_B8R8_2PLANE_420_UNORM, VK_FORMAT_R8_UNORM};
+    uint32_t step[2]{}, small[2]{};
+    for (int i = 0; i < 2; i++) {
+        vkGetPhysicalDeviceFormatProperties(gpu, formats[i], &about[i]);
+        if (!(about[i].linearTilingFeatures & VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT)) continue;
+        const uint32_t full = row(formats[i], 4096), next = row(formats[i], 4098); // a row that is full, and one with a little more
+        small[i] = row(formats[i], 270);
+        if (full && next > full) step[i] = next - full;
+    }
+    vkDestroyDevice(d, nullptr);
+    LOG("rows of linear images: multiples of %u for video (features %x, optimal %x), of %u for bytes (features %x); 270 wide: %u, %u", step[0], about[0].linearTilingFeatures, about[0].optimalTilingFeatures, step[1], about[1].linearTilingFeatures, small[0], small[1]);
+    const uint32_t s = step[0] ? step[0] : step[1];
+    return s && s <= 4096 && !(s & (s - 1)) ? s : 64;
+}
+// Whether Android's driver takes buffers of Android's, but no dma-bufs: 0 if not, else its rows (rowsOf)
 extern "C" __attribute__((visibility("default"))) int android_vk_lent() {
     VkApplicationInfo app{VK_STRUCTURE_TYPE_APPLICATION_INFO};
     app.apiVersion = VK_API_VERSION_1_1;
@@ -117,7 +152,7 @@ extern "C" __attribute__((visibility("default"))) int android_vk_lent() {
     VkInstance instance{};
     if (vkCreateInstance(&ic, nullptr, &instance)) return 0;
     VkPhysicalDevice gpu{};
-    uint32_t n = 1, count = 0;
+    uint32_t n = 1, count = 0, row = 0;
     bool buffers = false, dmabuf = false;
     if (vkEnumeratePhysicalDevices(instance, &n, &gpu) >= 0 && n && !vkEnumerateDeviceExtensionProperties(gpu, nullptr, &count, nullptr) && count) {
         auto* all = (VkExtensionProperties*)calloc(count, sizeof(VkExtensionProperties));
@@ -127,9 +162,10 @@ extern "C" __attribute__((visibility("default"))) int android_vk_lent() {
                 dmabuf |= !strcmp(all[i].extensionName, "VK_EXT_external_memory_dma_buf");
             }
         free(all);
+        if (buffers && !dmabuf) row = rowsOf(gpu);
     }
     vkDestroyInstance(instance, nullptr);
-    return buffers && !dmabuf;
+    return int(row);
 }
 
 struct AndroidDisplay : DTimeline {

@@ -74,6 +74,12 @@ jobs:
           sed -i "s/android:targetPackage=\"moe.n4tsu.ash\"/android:targetPackage=\"$DROIDMONY_APP_ID\"/" app/src/main/res/xml/shortcuts.xml # Android takes no name from the resources here
           sh build.sh
           echo "sha256=$(sha256sum build/droidmony.apk | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - name: What is in it
+        run: |
+          T=$(ls -d "$ANDROID_HOME"/build-tools/* | tail -1)
+          "$T/aapt2" dump badging build/droidmony.apk | grep -E '^package|application-label:|sdkVersion'
+          "$T/apksigner" verify --print-certs build/droidmony.apk | grep -i 'sha-256' | head -1
+          unzip -lv build/droidmony.apk | grep -E ' lib/| assets/' | awk '{ print $1, $3, $8 }'
       - name: Licences of the libraries
         run: sh tools/licenses.sh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

@@ -76,6 +76,10 @@ struct MemConfig {
     bool lent = false;            // the driver takes Android's buffers, but no dma-bufs
     uint32_t visibleMask = 0;
     lent::Shared shared;
+    bool passes = false;          // the driver knows render passes only (passes.h)
+    bool feedback = true;         // and transform feedback
+    bool old = false;             // it is of Vulkan 1.2 or before, and may not be asked about later formats
+    bool hdrAstc = false;
     PFN_vkGetAndroidHardwareBufferPropertiesANDROID describe = nullptr; // of a device
 };
 constexpr uint32_t huawei = 0x19e5;
@@ -158,16 +162,36 @@ static MemConfig probePhysical(VkPhysicalDevice pd) {
     VkPhysicalDeviceProperties props{};
     vkGetPhysicalDeviceProperties(pd, &props);
     cfg.vendorID = props.vendorID;
+    cfg.passes = props.apiVersion < VK_API_VERSION_1_3 && !hasExt(VK_KHR_DYNAMIC_RENDERING_EXTENSION_NAME) && (props.apiVersion >= VK_API_VERSION_1_2 || hasExt(VK_KHR_CREATE_RENDERPASS_2_EXTENSION_NAME));
+    cfg.feedback = hasExt(VK_EXT_TRANSFORM_FEEDBACK_EXTENSION_NAME);
+    cfg.old = props.apiVersion < VK_API_VERSION_1_3;
+    cfg.hdrAstc = hasExt(VK_EXT_TEXTURE_COMPRESSION_ASTC_HDR_EXTENSION_NAME);
     if (props.limits.nonCoherentAtomSize > 0) cfg.atomSize = props.limits.nonCoherentAtomSize;
-    LOG("GPU %s (vendor=0x%x driver=0x%x) api=%u.%u.%u memTypes=%u cached=%u(coh=%d) coherent=%u direct=%d lent=%d atom=%llu",
+    LOG("GPU %s (vendor=0x%x driver=0x%x) api=%u.%u.%u memTypes=%u cached=%u(coh=%d) coherent=%u direct=%d lent=%d passes=%d atom=%llu",
         props.deviceName, props.vendorID, props.driverVersion,
         VK_VERSION_MAJOR(props.apiVersion), VK_VERSION_MINOR(props.apiVersion),
         VK_VERSION_PATCH(props.apiVersion), cfg.nativeCount, cfg.nativeCached, int(cfg.cachedIsCoherent),
-        cfg.nativeCoherent, int(cfg.directMode), int(cfg.lent), (unsigned long long)cfg.atomSize);
+        cfg.nativeCoherent, int(cfg.directMode), int(cfg.lent), int(cfg.passes), (unsigned long long)cfg.atomSize);
     if (cfg.lent) {
         auto& l = props.limits;
         LOG("limits: sets %u, push constants %u, image %u, allocations %u, input attachments %u, samples %x", l.maxBoundDescriptorSets, l.maxPushConstantsSize, l.maxImageDimension2D, l.maxMemoryAllocationCount, l.maxPerStageDescriptorInputAttachments, l.framebufferColorSampleCounts);
         for (uint32_t i = 0; i < mp.memoryTypeCount; i++) LOG("memory type %u: flags %x, heap %u of %llu MB", i, mp.memoryTypes[i].propertyFlags, mp.memoryTypes[i].heapIndex, (unsigned long long)(mp.memoryHeaps[mp.memoryTypes[i].heapIndex].size >> 20));
+        // A bit for each, in the order Vulkan's headers have them
+        auto bits = [](const VkBool32* first, const VkBool32* last) { unsigned long long v = 0; for (auto* p = first; p <= last; p++) if (*p) v |= 1ull << (p - first); return v; };
+        VkPhysicalDeviceVulkan12Features f12{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES};
+        VkPhysicalDeviceVulkan11Features f11{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_1_FEATURES, &f12};
+        VkPhysicalDeviceFeatures2 f10{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2, props.apiVersion >= VK_API_VERSION_1_2 ? &f11 : nullptr};
+        vkGetPhysicalDeviceFeatures2(pd, &f10);
+        LOG("features: %llx, 1.1: %llx, 1.2: %llx", bits(&f10.features.robustBufferAccess, &f10.features.inheritedQueries), bits(&f11.storageBuffer16BitAccess, &f11.shaderDrawParameters), bits(&f12.samplerMirrorClampToEdge, &f12.subgroupBroadcastDynamicId));
+        std::string forms;
+        for (auto f : {VK_FORMAT_R8G8B8A8_UNORM, VK_FORMAT_B8G8R8A8_UNORM, VK_FORMAT_R5G6B5_UNORM_PACK16, VK_FORMAT_A2B10G10R10_UNORM_PACK32, VK_FORMAT_R16G16B16A16_SFLOAT, VK_FORMAT_R8_UNORM, VK_FORMAT_R8G8_UNORM, VK_FORMAT_D24_UNORM_S8_UINT, VK_FORMAT_D32_SFLOAT_S8_UINT, VK_FORMAT_G8_B8R8_2PLANE_420_UNORM, VK_FORMAT_G10X6_B10X6R10X6_2PLANE_420_UNORM_3PACK16}) {
+            VkFormatProperties p{};
+            vkGetPhysicalDeviceFormatProperties(pd, f, &p);
+            char one[64];
+            snprintf(one, sizeof one, " %d %x/%x", int(f), p.optimalTilingFeatures, p.linearTilingFeatures);
+            forms += one;
+        }
+        LOG("formats, optimal/linear:%s", forms.c_str());
         std::string all;
         for (auto& e : exts) all += std::string(" ") + (e.extensionName + (strncmp(e.extensionName, "VK_", 3) ? 0 : 3));
         for (size_t at = 0; at < all.size(); at += 600) LOG("extensions:%s", all.substr(at, 600).c_str());
@@ -295,6 +319,15 @@ struct Wire : Cursor {
     VkImportMemoryFdInfoKHR importedFd{};
     int pendingImportFd = -1;
     bool wantsLent = false; // the image that is being made is for a buffer of the app's
+    struct { uint32_t planes; VkSubresourceLayout at[2]; } laid{}; // and that buffer lies like this, if HarmonyOS' side said so
+    MemConfig config; // of configured
+    VkDevice configured = nullptr;
+    uint64_t configuredAt = 0;
+    const MemConfig& about() { // the same as configOf(device), for commands
+        auto now = dispatchGeneration.load(std::memory_order_acquire);
+        if (configured != device || configuredAt != now) { config = configOf(device); configured = device; configuredAt = now; }
+        return config;
+    }
     Allocation created;
     uint64_t packets = 0, calls = 0, submits = 0;
     void begin(unsigned cmd) {
@@ -419,7 +452,10 @@ struct Wire : Cursor {
             if (dst) dst[returned] = prop;
             ++returned;
         }
-        if (gpu && probePhysical(gpu).lent) for (auto* name : lent::promised) {
+        std::vector<const char*> ours; // what this program does for the driver
+        if (gpu && probePhysical(gpu).lent) ours.assign(std::begin(lent::promised), std::end(lent::promised));
+        if (gpu && probePhysical(gpu).passes) ours.push_back(VK_KHR_DYNAMIC_RENDERING_EXTENSION_NAME);
+        for (auto* name : ours) {
             if (dst && returned >= *n) return VK_INCOMPLETE;
             if (dst) { dst[returned] = {}; strcpy(dst[returned].extensionName, name); dst[returned].specVersion = 1; }
             ++returned;
@@ -571,6 +607,8 @@ static void vendorOf(const void* cache, size_t n, uint32_t from, uint32_t to) {
 }
 static void after(Wire&, AGetPipelineCacheData& a, int64_t r) { if (r >= 0 && a.pDataSize) vendorOf(a.pData, *a.pDataSize, huawei, told(huawei)); }
 static void after(Wire&, AGetPhysicalDeviceFeatures2& a, int64_t) {
+    if (a.pFeatures && probePhysical(a.physicalDevice).passes)
+        if (auto* d = lent::find<VkPhysicalDeviceDynamicRenderingFeatures>(a.pFeatures->pNext, VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DYNAMIC_RENDERING_FEATURES)) d->dynamicRendering = VK_TRUE;
     if (!a.pFeatures || probePhysical(a.physicalDevice).vendorID != 0x1010) return;
     for (auto* s = (VkBaseOutStructure*)a.pFeatures->pNext; s; s = s->pNext) {
         if ((int)s->sType == 1000528000) { // VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_FLOAT_CONTROLS_2_FEATURES_KHR
@@ -627,6 +665,7 @@ static void before(Wire& w, ACreateDevice& a) {
     for (unsigned j = 0; j < c->enabledExtensionCount; j++) {
         auto* name = c->ppEnabledExtensionNames[j];
         if (name && cfg.lent && lent::isPromised(name)) continue;
+        if (name && cfg.passes && !strcmp(name, VK_KHR_DYNAMIC_RENDERING_EXTENSION_NAME)) continue;
         if (!name || !extension(name, true) || hideDeviceExtension(a.physicalDevice, name) || !supported(name)) {
             WARN("unsupported device extension %.100s", name ? name : "(null)");
             w.ok = false;
@@ -641,6 +680,7 @@ static void before(Wire& w, ACreateDevice& a) {
         addUnique(VK_EXT_EXTERNAL_MEMORY_DMA_BUF_EXTENSION_NAME);
     }
     if (cfg.lent) for (auto* name : lent::needed) addUnique(name);
+    if (cfg.passes) lent::take<void>(c, VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DYNAMIC_RENDERING_FEATURES);
     c->flags = 0; // HarmonyOS sets one of HUAWEI's own
     c->enabledExtensionCount = w.enabled.size();
     c->ppEnabledExtensionNames = w.enabled.data();
@@ -656,7 +696,8 @@ static void after(Wire&, ACreateDevice& a, int64_t r) {
         cache.start(a.physicalDevice, *a.pDevice);
     }
 }
-static void before(Wire&, ADestroyDevice& a) { cache.stop(a.device); }
+#include "passes.h"
+static void before(Wire&, ADestroyDevice& a) { cache.stop(a.device); passes::gone(a.device); }
 static void before(Wire& w, ACreatePipelineCache& a) {
     if (a.pCreateInfo && configOf(a.device).vendorID == huawei) vendorOf(a.pCreateInfo->pInitialData, a.pCreateInfo->initialDataSize, told(huawei), huawei);
 }
@@ -664,10 +705,17 @@ static void after(Wire&, ACreatePipelineCache& a, int64_t r) {
     if (!r && a.pPipelineCache && a.pCreateInfo) cache.add(a.device, *a.pPipelineCache, *a.pCreateInfo);
 }
 static void before(Wire&, ADestroyPipelineCache& a) { cache.remove(a.device, a.pipelineCache); }
-static void before(Wire&, ACreateGraphicsPipelines& a) { cache.use(a.device, a.pipelineCache); }
-static void after(Wire&, ACreateGraphicsPipelines& a, int64_t r) { if (!r) cache.compiled(a.device, a.pipelineCache); }
+static void before(Wire&, ACreateGraphicsPipelines& a) { cache.use(a.device, a.pipelineCache); passes::pipelines(a.device, a.createInfoCount, a.pCreateInfos); }
+template<class Stage> static void unmade(const char*, int64_t, uint32_t, const Stage*);
+static void after(Wire&, ACreateGraphicsPipelines& a, int64_t r) {
+    if (!r) cache.compiled(a.device, a.pipelineCache);
+    else if (r < 0 && configOf(a.device).vendorID == huawei) for (uint32_t i = 0; i < a.createInfoCount; i++) if (!a.pPipelines[i]) unmade("graphics", r, a.pCreateInfos[i].stageCount, a.pCreateInfos[i].pStages);
+}
 static void before(Wire&, ACreateComputePipelines& a) { cache.use(a.device, a.pipelineCache); }
-static void after(Wire&, ACreateComputePipelines& a, int64_t r) { if (!r) cache.compiled(a.device, a.pipelineCache); }
+static void after(Wire&, ACreateComputePipelines& a, int64_t r) {
+    if (!r) cache.compiled(a.device, a.pipelineCache);
+    else if (r < 0 && configOf(a.device).vendorID == huawei) for (uint32_t i = 0; i < a.createInfoCount; i++) if (!a.pPipelines[i]) unmade("compute", r, 1, &a.pCreateInfos[i].stage);
+}
 
 static void before(Wire& w, ACreateInstance& a) {
     auto* c = const_cast<VkInstanceCreateInfo*>(a.pCreateInfo);
@@ -727,6 +775,7 @@ static void after(Wire& w, ACreateBuffer& a, int64_t result) {
     out = {m.size, m.alignment, m.memoryTypeBits, RequirementResult::Buffer};
 }
 static void after(Wire& w, ACreateImage& a, int64_t result) {
+    if (!result && a.pImage && *a.pImage) passes::image(a.device, *a.pImage, *a.pCreateInfo);
     auto& out = exchangeAt(w.shared).requirements;
     out.kind = RequirementResult::None;
     if (result || !a.pImage || !*a.pImage || !a.pCreateInfo || a.pCreateInfo->flags || a.pCreateInfo->pNext) return;

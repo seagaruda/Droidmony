@@ -11,11 +11,13 @@ The Mate 60, Pura 70, Mate X5 and their successors have a GPU of HUAWEI's own, t
 | import of dma-bufs | Every buffer of HarmonyOS' is made by the app as a buffer of Android's, and lent to the program that draws (`native/screen.cc`, `drivers/vkbridge/lent.h`). HarmonyOS goes on naming it by its dma-buf |
 | import of a program's memory | Memory that a program maps is a buffer of Android's, too: plain bytes. A short trial at the start tells whether processor and GPU see each other's writes at once; if not, the kernel helps, and if that does not work either, everything is copied, slowly |
 | push descriptors | The blur names its pictures in ordinary sets (`drivers/vulkan/blur.h`) |
+| dynamic rendering, the only way in which OpenGL (Mesa's zink: web pages, many games) draws | The bridge makes render passes and framebuffers of it (`drivers/vkbridge/passes.h`) |
+| empty descriptors, `maintenance5`, instance divisors, transform feedback | zink does without them (`drivers/mesa/mesa.patch`). A divisor above 1 is taken for 1; what is captured is written by the vertex shader, or not at all if that may not write |
 | anything known about files for work that waits for a later signal | HarmonyOS waits for each picture until Android has shown it. That costs smoothness |
 
 HarmonyOS is not told that the GPU is HUAWEI's: it is made for that GPU with HUAWEI's own driver, and might count on more than Android's has.
 
-Video and camera pictures have no format that both sides know. They are given to the driver as a linear image; whether its rows are where HarmonyOS puts them has yet to be seen.
+Video and camera pictures have no format that both sides know. They are given to the driver as a linear image. The app asks the driver how long it makes the rows of one, and HarmonyOS' allocator makes them the same.
 
 ## When it does not work
 
@@ -27,6 +29,8 @@ Droidmony's exported logs have it all. `gpu.log` is new, and is written even whe
 | `GPU Maleoon 910 (vendor=0x19e5 ...) ... lent=1` | the driver was opened, and gets lent buffers |
 | `buffer 1260x2720, Android's format 1 ...: imported (0)` | a buffer of HarmonyOS' has reached the driver; `NOT imported (-1000072003)`: the driver does not take it |
 | `first picture: 1 layers` | HarmonyOS' picture is on its way to the panel |
+| `linear image ... which does NOT fit` | a video picture will be skewed or shows a margin |
+| `shader NOT taken`, `graphics pipeline NOT made` | the driver's compiler does not know what the shader asks for; the numbers are SPIR-V's capabilities |
 | `worker ... ended by signal 11` | the driver crashed |
 
 `/data/log/mesa.log` in the container (in the exported logs, too) says why a program of HarmonyOS' could not use the GPU.

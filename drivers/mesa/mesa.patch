@@ -1112,23 +1112,33 @@
  
     pushconst = nir_variable_create(nir, nir_var_mem_push_const,
                                     glsl_struct_type(fields, ZINK_GFX_PUSHCONST_MAX, "struct", false),
+@@ -3118,7 +3120,7 @@
+       bool can_remove = false;
+       if (!nir_find_variable_with_location(consumer, nir_var_shader_in, VARYING_SLOT_PSIZ)) {
+          /* maintenance5 guarantees "A default size of 1.0 is used if PointSize is not written" */
+-         if (!var->data.explicit_xfb_buffer && delete_psiz_store(producer, true))
++         if (!var->data.explicit_xfb_buffer && screen->info.have_KHR_maintenance5 && delete_psiz_store(producer, true))
+             can_remove = !(producer->info.outputs_written & VARYING_BIT_PSIZ);
+          else if (consumer->info.stage != MESA_SHADER_FRAGMENT)
+             can_remove = !var->data.explicit_location;
 @@ -5729,6 +5731,11 @@
  
     zs->can_inline = true;
     zs->nir = nir;
 +   if (screen->xfb_emu && nir->info.stage == MESA_SHADER_VERTEX && nir->info.has_transform_feedback_varyings) {
-+      zs->xfb_emu = true;
++      zs->xfb_emu = screen->info.feats.features.vertexPipelineStoresAndAtomics;
 +      for (unsigned i = 0; i < PIPE_MAX_SO_BUFFERS; i++)
 +         zs->xfb_emu_stride[i] = nir->info.xfb_stride[i] * 4;
 +   }
  
     if (nir->info.stage != MESA_SHADER_KERNEL)
        match_tex_dests(nir, zs, true);
-@@ -5769,6 +5776,58 @@
+@@ -5769,6 +5776,66 @@
     }
  }
  
 +/* Transform feedback without VK_EXT_transform_feedback: the vertex shader itself writes what is captured into storage buffers 0 to 3.
++ * Where vertex shaders cannot write either, nothing is captured. OpenGL ES 3 needs the feature to be there, and hardly anybody uses it.
 + * OpenGL ES 3.0 captures only glDrawArrays*() of points, separate lines and separate triangles, so every vertex has its place:
 + * base + (instance * vertices + vertex - first) * stride + offset
 + */
@@ -1144,6 +1154,9 @@
 +   if (!any)
 +      return false;
 +
++   const bool *writes = data;
++   if (!*writes)
++      goto written;
 +   b->cursor = nir_before_instr(&intr->instr);
 +   nir_def *draw = nir_load_push_constant_zink(b, 2, 32, nir_imm_int(b, ZINK_GFX_PUSHCONST_XFB_EMU_DRAW));
 +   nir_def *base = nir_load_push_constant_zink(b, 4, 32, nir_imm_int(b, ZINK_GFX_PUSHCONST_XFB_EMU_BASE));
@@ -1166,16 +1179,20 @@
 +      nir_store_ssbo(b, value, nir_imm_int(b, buffer), offset, .align_mul = 4);
 +   }
 +   nir_pop_if(b, NULL);
++written:
 +   memset(&xfb, 0, sizeof(xfb));
 +   nir_intrinsic_set_io_xfb(intr, xfb);
++   if (nir_intrinsic_io_semantics(intr).no_varying && !nir_slot_is_sysval_output(nir_intrinsic_io_semantics(intr).location, MESA_SHADER_NONE))
++      nir_instr_remove(&intr->instr); /* nobody else reads it */
 +   return true;
 +}
 +
 +static void
-+lower_xfb_emu(nir_shader *nir)
++lower_xfb_emu(nir_shader *nir, bool writes)
 +{
-+   NIR_PASS(_, nir, nir_shader_intrinsics_pass, lower_xfb_emu_instr, nir_metadata_none, NULL);
-+   nir->info.num_ssbos = MAX2(nir->info.num_ssbos, PIPE_MAX_SO_BUFFERS);
++   NIR_PASS(_, nir, nir_shader_intrinsics_pass, lower_xfb_emu_instr, nir_metadata_none, &writes);
++   if (writes)
++      nir->info.num_ssbos = MAX2(nir->info.num_ssbos, PIPE_MAX_SO_BUFFERS);
 +   nir->info.has_transform_feedback_varyings = false;
 +   nir->xfb_info = NULL;
 +}
@@ -1183,18 +1200,26 @@
  void
  zink_shader_init(struct zink_screen *screen, struct zink_shader *zs)
  {
-@@ -5798,6 +5857,8 @@
+@@ -5798,6 +5865,8 @@
           break;
        }
     }
-+   if (zs->xfb_emu)
-+      lower_xfb_emu(nir);
++   if (screen->xfb_emu && nir->info.stage == MESA_SHADER_VERTEX && nir->info.has_transform_feedback_varyings)
++      lower_xfb_emu(nir, zs->xfb_emu);
     if (nir->info.stage < MESA_SHADER_FRAGMENT)
        nir_gather_xfb_info_from_intrinsics(nir);
     NIR_PASS(_, nir, fix_vertex_input_locations);
 --- a/src/gallium/drivers/zink/zink_context.c
 +++ b/src/gallium/drivers/zink/zink_context.c
-@@ -194,6 +194,13 @@
+@@ -48,6 +48,7 @@
+ #include "util/u_helpers.h"
+ #include "util/u_inlines.h"
+ #include "util/u_sample_positions.h"
++#include "util/u_sampler.h"
+ #include "util/u_string.h"
+ #include "util/u_thread.h"
+ #include "util/perf/u_trace.h"
+@@ -194,6 +195,13 @@
        util_blitter_destroy(ctx->blitter);
  
     pipe_resource_reference(&ctx->dummy_xfb_buffer, NULL);
@@ -1208,7 +1233,7 @@
     zink_resource_reference(&ctx->swapchain, NULL);
  
     zink_descriptors_deinit_bindless(ctx);
-@@ -717,6 +724,30 @@
+@@ -717,6 +725,30 @@
     return VK_NULL_HANDLE;
  }
  
@@ -1239,7 +1264,7 @@
  ALWAYS_INLINE static struct zink_resource *
  update_descriptor_state_ubo_db(struct zink_context *ctx, mesa_shader_stage shader, unsigned slot, struct zink_resource *res)
  {
-@@ -756,7 +787,8 @@
+@@ -756,7 +788,8 @@
        }
  #endif
     } else {
@@ -1249,7 +1274,7 @@
        ctx->di.t.ubos[shader][slot].range = VK_WHOLE_SIZE;
     }
     return res;
-@@ -785,7 +817,8 @@
+@@ -785,7 +818,8 @@
        ctx->di.t.ssbos[shader][slot].buffer = res->obj->buffer;
        ctx->di.t.ssbos[shader][slot].range = ctx->ssbos[shader][slot].buffer_size;
     } else {
@@ -1259,7 +1284,7 @@
        ctx->di.t.ssbos[shader][slot].range = VK_WHOLE_SIZE;
     }
     return res;
-@@ -832,13 +865,15 @@
+@@ -832,13 +866,15 @@
           }
        }
     } else {
@@ -1278,7 +1303,7 @@
        }
     }
     return res;
-@@ -875,11 +910,15 @@
+@@ -875,11 +911,15 @@
        }
     } else {
        memset(&ctx->di.images[shader][slot], 0, sizeof(ctx->di.images[shader][slot]));
@@ -1295,7 +1320,7 @@
        }
     }
     return res;
-@@ -923,7 +962,7 @@
+@@ -923,7 +963,7 @@
                 ctx->di.textures[shader][start_slot + i].sampler = state->sampler_clamped;
           }
        } else {
@@ -1304,7 +1329,7 @@
        }
     }
     ctx->di.num_samplers[shader] = start_slot + num_samplers;
-@@ -1654,7 +1693,7 @@
+@@ -1654,7 +1694,7 @@
           buffers[i] = res->obj->buffer;
           buffer_offsets[i] = vb->buffer_offset;
        } else {
@@ -1313,7 +1338,7 @@
           buffer_offsets[i] = 0;
        }
     }
-@@ -3177,7 +3216,7 @@
+@@ -3177,7 +3217,7 @@
           return false;
        zink_batch_no_rp(ctx);
        ctx->di.fbfetch.imageLayout = VK_IMAGE_LAYOUT_UNDEFINED;
@@ -1322,7 +1347,7 @@
        ctx->invalidate_descriptor_state(ctx, MESA_SHADER_FRAGMENT, ZINK_DESCRIPTOR_TYPE_UBO, 0, 1);
        ctx->dynamic_fb.flags[0].flags &= ~VK_RENDERING_ATTACHMENT_INPUT_ATTACHMENT_FEEDBACK_BIT_KHR;
        return true;
-@@ -3198,7 +3237,7 @@
+@@ -3198,7 +3238,7 @@
           zink_set_fs_base_key(ctx)->fbfetch_ms = fbfetch_ms;
        ctx->dynamic_fb.flags[0].flags |= VK_RENDERING_ATTACHMENT_INPUT_ATTACHMENT_FEEDBACK_BIT_KHR;
     } else {
@@ -1331,7 +1356,7 @@
        ctx->dynamic_fb.flags[0].flags &= ~VK_RENDERING_ATTACHMENT_INPUT_ATTACHMENT_FEEDBACK_BIT_KHR;
     }
     bool ret = false;
-@@ -5165,6 +5204,29 @@
+@@ -5165,6 +5205,29 @@
  {
     struct zink_context *ctx = zink_context(pctx);
  
@@ -1352,7 +1377,7 @@
 +         }
 +         pipe_so_target_reference(&ctx->xfb_emu_targets[i], t ? &t->base : NULL);
 +      }
-+      if (num_targets || ctx->num_xfb_emu_targets)
++      if ((num_targets || ctx->num_xfb_emu_targets) && zink_screen(pctx->screen)->info.feats.features.vertexPipelineStoresAndAtomics)
 +         pctx->set_shader_buffers(pctx, MESA_SHADER_VERTEX, 0, PIPE_MAX_SO_BUFFERS, sb, mask);
 +      ctx->num_xfb_emu_targets = num_targets;
 +      return;
@@ -1361,7 +1386,7 @@
     /* always set counter_buffer_valid=false on unbind:
      * - on resume (indicated by offset==-1), set counter_buffer_valid=true
      * - otherwise the counter buffer is invalidated
-@@ -6247,9 +6309,7 @@
+@@ -6247,9 +6310,7 @@
     ctx->gfx_pipeline_state.dyn_state2.vertices_per_patch = 1;
     ctx->gfx_pipeline_state.uses_dynamic_stride = screen->info.have_EXT_extended_dynamic_state ||
                                                   screen->info.have_EXT_vertex_input_dynamic_state;
@@ -1371,7 +1396,7 @@
     ctx->compute_pipeline_state.dirty = true;
     ctx->rp_changed = true;
     zink_mark_atom_dirty(ctx, ZINK_ATOM_SAMPLE_MASK);
-@@ -6436,6 +6496,15 @@
+@@ -6436,6 +6497,15 @@
           PIPE_BIND_STREAM_OUTPUT, PIPE_USAGE_IMMUTABLE, sizeof(data));
        if (!ctx->dummy_xfb_buffer)
           goto fail;
@@ -1387,11 +1412,10 @@
     }
     if (!is_copy_only) {
        if (!zink_descriptors_init(ctx))
-@@ -6499,6 +6568,32 @@
-          VKCTX(CmdSetPatchControlPointsEXT)(ctx->bs->cmdbuf, 1);
+@@ -6500,6 +6570,32 @@
           VKCTX(CmdSetPatchControlPointsEXT)(ctx->bs->reordered_cmdbuf, 1);
        }
-+   }
+    }
 +   if (!is_copy_only && !screen->info.rb2_feats.nullDescriptor) {
 +      const struct pipe_resource tt = {
 +         .target = PIPE_TEXTURE_2D, .format = PIPE_FORMAT_R8G8B8A8_UNORM, .width0 = 1, .height0 = 1, .depth0 = 1, .array_size = 1,
@@ -1417,9 +1441,22 @@
 +      if (!zink_sampler_view(ctx->null_view)->image_view)
 +         goto fail;
 +      ctx->di.fbfetch.imageView = null_image(ctx);
-    }
++   }
     if (!is_copy_only) {
        for (unsigned i = 0; i < MESA_SHADER_MESH_STAGES; i++) {
+          /* need to update these based on screen config for null descriptors */
+--- a/src/gallium/drivers/zink/zink_device_info.py
++++ b/src/gallium/drivers/zink/zink_device_info.py
+@@ -68,8 +68,7 @@
+               features=True),
+     Extension("VK_KHR_maintenance5",
+               alias="maint5",
+-              features=True, properties=True,
+-              required=True),
++              features=True, properties=True),
+     Extension("VK_KHR_maintenance6",
+               alias="maint6",
+               features=True, properties=True),
 --- a/src/gallium/drivers/zink/zink_draw.cpp
 +++ b/src/gallium/drivers/zink/zink_draw.cpp
 @@ -191,6 +191,31 @@
@@ -1694,6 +1731,17 @@
              caps->max_shader_buffers = 0;
           break;
        case MESA_SHADER_FRAGMENT:
+@@ -887,8 +888,8 @@
+       (screen->info.have_vulkan12 && screen->info.feats11.shaderDrawParameters) ||
+       screen->info.have_KHR_shader_draw_parameters;
+ 
+-   caps->vertex_element_instance_divisor =
+-      screen->info.have_EXT_vertex_attribute_divisor;
++   /* without the extension (HUAWEI's Maleoon) there is a divisor of 1, which is what nearly everybody wants; others are taken for it */
++   caps->vertex_element_instance_divisor = true;
+ 
+    caps->max_vertex_streams = screen->info.tf_props.maxTransformFeedbackStreams;
+ 
 @@ -985,9 +986,9 @@
  
     caps->max_stream_output_buffers =
@@ -1717,29 +1765,45 @@
        screen->info.have_KHR_external_memory_fd &&
        screen->info.have_EXT_external_memory_dma_buf &&
        screen->info.have_EXT_queue_family_foreign
-@@ -3892,7 +3895,11 @@
+@@ -3892,10 +3895,12 @@
        goto fail;
     }
  
 -   if (!screen->info.rb2_feats.nullDescriptor) {
+-      mesa_loge("Zink requires the nullDescriptor feature of KHR/EXT robustness2.");
+-      goto fail;
+-   }
 +   /* Metal drivers exist that ignore the stride given with a vertex buffer (attributeStride:) and read far outside of it: strides go into the pipeline */
 +   if (zink_driverid(screen) == VK_DRIVER_ID_MOLTENVK)
 +      screen->have_dynamic_state_vertex_input_binding_stride = false;
-+   /* without nullDescriptor (Metal): the context fills empty slots with ctx->null_buffer, null_view... */
-+   if (!screen->info.rb2_feats.nullDescriptor && zink_driverid(screen) != VK_DRIVER_ID_MOLTENVK) {
-       mesa_loge("Zink requires the nullDescriptor feature of KHR/EXT robustness2.");
-       goto fail;
-    }
-@@ -3984,6 +3991,9 @@
++   /* without nullDescriptor (Metal, HUAWEI's Maleoon): the context fills empty slots with ctx->null_buffer, null_view... */
++   /* without maintenance5 (Maleoon) there is no format with nothing but alpha, and a driver may not even be asked about it */
++   screen->driver_workarounds.missing_a8_unorm = !screen->info.have_KHR_maintenance5;
+ 
+    if (zink_set_driver_strings(screen)) {
+       mesa_loge("ZINK: failed to set driver strings\n");
+@@ -3984,6 +3989,11 @@
  
     check_hic_shader_read(screen);
  
-+   screen->xfb_emu = debug_get_bool_option("ZINK_XFB_EMU", !screen->info.have_EXT_transform_feedback) && screen->info.feats.features.vertexPipelineStoresAndAtomics;
++   screen->xfb_emu = debug_get_bool_option("ZINK_XFB_EMU", !screen->info.have_EXT_transform_feedback);
++   if (screen->xfb_emu && !screen->info.feats.features.vertexPipelineStoresAndAtomics)
++      mesa_logw("zink: vertex shaders cannot write here, transform feedback captures nothing");
 +   if (screen->xfb_emu)
 +      screen->info.have_EXT_transform_feedback = false;
     init_driver_workarounds(screen);
     disable_features(screen);
  
+--- a/src/gallium/drivers/zink/zink_state.c
++++ b/src/gallium/drivers/zink/zink_state.c
+@@ -72,7 +72,6 @@
+       ves->bindings[binding].binding = binding;
+       ves->bindings[binding].inputRate = elem->instance_divisor ? VK_VERTEX_INPUT_RATE_INSTANCE : VK_VERTEX_INPUT_RATE_VERTEX;
+ 
+-      assert(!elem->instance_divisor || zink_screen(pctx->screen)->info.have_EXT_vertex_attribute_divisor);
+       if (elem->instance_divisor > screen->info.vdiv_props.maxVertexAttribDivisor)
+          debug_printf("zink: clamping instance divisor %u to %u\n", elem->instance_divisor, screen->info.vdiv_props.maxVertexAttribDivisor);
+       ves->divisor[binding] = MIN2(elem->instance_divisor, screen->info.vdiv_props.maxVertexAttribDivisor);
 --- a/src/gallium/drivers/zink/zink_types.h
 +++ b/src/gallium/drivers/zink/zink_types.h
 @@ -873,6 +873,8 @@

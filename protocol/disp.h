@@ -14,7 +14,7 @@ struct DTimeline {
     bool (*release)(DTimeline*, u64, bool);
     void (*detach)(DTimeline*);
 };
-// D_LENT: does the GPU's driver take nothing but buffers of Android's, which the app has to lend it (drivers/vkbridge/lent.h)? -> n: 1 or 0. If so, the app makes all buffers and counts who holds them:
+// D_LENT: does the GPU's driver take nothing but buffers of Android's, which the app has to lend it (drivers/vkbridge/lent.h)? -> n: 1 or 0, stride: the rows of its linear images are multiples of so many bytes. If so, the app makes all buffers and counts who holds them:
 // D_HOLD seq: the program that says so holds that buffer (its number as in D_FREE), until its D_FREE or its end. D_PLAIN n: 1: this memory is to be lent, too
 // D_PLAIN size: memory of so many bytes for a picture that is never shown -> its file. Asked for where the phone has no /dev/dma_heap (kernels before 5.10, which had ION); it lives as long as its files.
 enum { D_MAXL=12, D_META=8192 };
