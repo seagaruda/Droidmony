@@ -1,0 +1,36 @@
+# Maleoon: HUAWEI's Kirin 9000S and later
+
+The Mate 60, Pura 70, Mate X5 and their successors have a GPU of HUAWEI's own, the Maleoon. Mesa has no driver for it. As with the [PowerVR](powervr.md) of the Pixel 10, Droidmony takes the driver Android has (HarmonyOS 4.2 is an Android 12): HarmonyOS' Vulkan calls go over a bridge to a small Android program of the app (`drivers/vkbridge/`).
+
+**This is an experiment that no phone has run yet.** It was written from what the driver of a Mate 60 Pro says of itself (driver 1005.78, Vulkan 1.2.309) and tried on a computer, with a software driver that was given the same extensions and nothing else.
+
+## What is different from the PowerVR
+
+| The driver has no | What takes its place |
+|---|---|
+| import of dma-bufs | Every buffer of HarmonyOS' is made by the app as a buffer of Android's, and lent to the program that draws (`native/screen.cc`, `drivers/vkbridge/lent.h`). HarmonyOS goes on naming it by its dma-buf |
+| import of a program's memory | Memory that a program maps is a buffer of Android's, too: plain bytes. A short trial at the start tells whether processor and GPU see each other's writes at once; if not, the kernel helps, and if that does not work either, everything is copied, slowly |
+| push descriptors | The blur names its pictures in ordinary sets (`drivers/vulkan/blur.h`) |
+| anything known about files for work that waits for a later signal | HarmonyOS waits for each picture until Android has shown it. That costs smoothness |
+
+HarmonyOS is not told that the GPU is HUAWEI's: it is made for that GPU with HUAWEI's own driver, and might count on more than Android's has.
+
+Video and camera pictures have no format that both sides know. They are given to the driver as a linear image; whether its rows are where HarmonyOS puts them has yet to be seen.
+
+## When it does not work
+
+Droidmony's exported logs have it all. `gpu.log` is new, and is written even where the phone keeps an app's lines out of Android's log:
+
+| Line in `gpu.log` | What it says |
+|---|---|
+| `memory used together: cached and coherent` | the fastest way works; `NOT possible, everything is copied`: the slow one |
+| `GPU Maleoon 910 (vendor=0x19e5 ...) ... lent=1` | the driver was opened, and gets lent buffers |
+| `buffer 1260x2720, Android's format 1 ...: imported (0)` | a buffer of HarmonyOS' has reached the driver; `NOT imported (-1000072003)`: the driver does not take it |
+| `first picture: 1 layers` | HarmonyOS' picture is on its way to the panel |
+| `worker ... ended by signal 11` | the driver crashed |
+
+`/data/log/mesa.log` in the container (in the exported logs, too) says why a program of HarmonyOS' could not use the GPU.
+
+## Learnt from
+
+That Maleoon's driver imports Android's buffers and nothing else, that its buffers have a second file with notes, and that its compiler turns shaders down that name the capabilities `...ArrayDynamicIndexing`, was found out by [MaliBridge](https://github.com/ASEbrahim/MaliBridge) and [iDroid](https://github.com/tiann/iDroid). The bridge itself is [lijy91's](https://github.com/NarYuki/Droidmony/pull/51). [#209](https://github.com/NarYuki/Droidmony/pull/209) tries the other way: HUAWEI's own driver out of the firmware, on the phone's kernel driver.

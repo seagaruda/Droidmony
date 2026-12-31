@@ -77,9 +77,9 @@ extern "C" __attribute__((visibility("default"))) void android_vk_spawn(int s, u
     if (int e = posix_spawn_file_actions_init(&actions)) { WARN("worker not started: %s", strerror(e)); return; }
     int pair[2] = {-1, -1};
     if (lend && socketpair(AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC, 0, pair)) { WARN("no door for buffers: %s", strerror(errno)); pair[0] = pair[1] = -1; }
-    char arg1[] = "--fd", arg2[] = "3", argCache[] = "--cache", argBuffers[] = "--buffers", argLog[] = "--log", path[] = "PATH=/system/bin";
+    char arg1[] = "--fd", arg2[] = "3", argCache[] = "--cache", argBuffers[] = "--buffers", argLog[] = "--log", path[] = "PATH=/system/bin", root[] = "ANDROID_ROOT=/system", data[] = "ANDROID_DATA=/data";
     char* args[8] = {exe, arg1, arg2};
-    char* env[] = {path, nullptr};
+    char* env[] = {path, root, data, nullptr}; // a vendor's libraries may ask for the last two
     int count = 3, r = 0, given[4] = {fcntl(s, F_DUPFD_CLOEXEC, 7), rendererCache(s), pair[1] < 0 ? -1 : fcntl(pair[1], F_DUPFD_CLOEXEC, 7), log < 0 ? -1 : fcntl(log, F_DUPFD_CLOEXEC, 7)};
     char* const flags[4] = {nullptr, argCache, argBuffers, argLog};
     if (given[0] < 0) r = errno;

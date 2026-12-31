@@ -1,5 +1,5 @@
 // Which driver draws: one choice, shared by the Vulkan front end, the allocator and the display.
-// By itself: Adreno (/dev/kgsl-3d0) -> Turnip, Mali (/dev/mali0) -> PanVK, everything else (PowerVR of the Tensor G5) -> Android's own driver over the bridge (vkbridge/).
+// By itself: Adreno (/dev/kgsl-3d0) -> Turnip, Mali (/dev/mali0) -> PanVK, everything else (PowerVR of the Tensor G5, HUAWEI's Maleoon) -> Android's own driver over the bridge (vkbridge/).
 // /vendor/etc/gpu_backend may name a profile instead (docs/powervr.md). One that is not known, or that this phone cannot use, is left aside with a word in the log.
 #pragma once
 #include <fcntl.h>
@@ -43,7 +43,7 @@ struct Profile { const char* word; Backend backend; };
 inline constexpr Profile profiles[] = {
     {"turnip", Backend::Turnip}, {"adreno", Backend::Turnip},
     {"panvk", Backend::PanVK}, {"mali", Backend::PanVK},
-    {"android", Backend::Android}, {"powervr", Backend::Android}, {"tensor-g5", Backend::Android},
+    {"android", Backend::Android}, {"powervr", Backend::Android}, {"tensor-g5", Backend::Android}, {"maleoon", Backend::Android},
 };
 
 struct Has { bool turnip, panvk, android; };   // device and library are both there

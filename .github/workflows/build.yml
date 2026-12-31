@@ -2,7 +2,7 @@
 name: Build
 on:
   push:
-    branches: [main]
+    branches: [main, maleoon910-vkbridge]
     paths-ignore: ["**.md", ".github/ISSUE_TEMPLATE/**"]
   pull_request: # always, because main waits for these checks; where only texts have changed the app is left out
   workflow_dispatch:
@@ -60,9 +60,16 @@ jobs:
       - uses: ./.github/actions/parts
         with:
           cache: ${{ inputs.cache }}
+      - name: Kept key of the test builds # the same for all of them, so that one can be put over the other
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: build/debug.jks
+          key: test-key
       - name: App and tests
         id: app
         env:
+          DROIDMONY_APP_ID: moe.n4tsu.ash.maleoon # beside the real Droidmony, not in its place
+          DROIDMONY_LABEL: Droidmony 910
           TOOLS: ${{ inputs.cache == 'no' && 'must' || '' }} # a release has Droidmony Tools in it
         run: |
           sh build.sh
@@ -74,7 +81,7 @@ jobs:
         with:
           name: apk
           path: build/droidmony.apk
-          retention-days: 3
+          retention-days: 30
           if-no-files-found: error
       - name: Hand it to the job that signs
         if: inputs.cache == 'no'

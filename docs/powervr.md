@@ -24,7 +24,7 @@ echo tensor-g5 > /vendor/etc/gpu_backend
 | Name | Driver |
 |---|---|
 | `auto`, or no file | by the phone |
-| `tensor-g5`, `powervr`, `android` | Android's own, over the bridge |
+| `tensor-g5`, `powervr`, `maleoon`, `android` | Android's own, over the bridge |
 | `mali`, `panvk` | PanVK |
 | `adreno`, `turnip` | Turnip |
 

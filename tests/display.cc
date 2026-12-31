@@ -44,7 +44,7 @@ int main(){
     BufferHandle h={};
     h.width=1080; h.height=2340; h.stride=4352; h.size=h.stride*h.height;
     h.format=12; h.usage=0x540;
-    h.fd=screen_alloc(h.width,h.height,h.format,h.usage,h.stride,h.size);
+    u32 row=(u32)h.stride; u64 size=(u64)h.size; h.fd=screen_alloc(h.width,h.height,h.format,h.usage,row,size); h.stride=(int)row; h.size=(int)size;
     assert(h.fd>=0);
     assert(RegHotPlugCallback(connected,nullptr)==OK && plugged);
     assert(SW==1080 && SH==2340 && HZ==60);
