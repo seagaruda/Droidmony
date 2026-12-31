@@ -723,7 +723,7 @@
     <string name="received_packages">受信済み（%1$s）</string>
     <string name="lan_url_copied">アドレスをコピーしました</string>
     <string name="droidmony_in_harmonyos">Droidmony Tools</string>
-    <string name="droidmony_in_harmonyos_note">HarmonyOSの中から、パッケージのインストールやシステムファイルの変更ができます</string>
+    <string name="droidmony_in_harmonyos_note">HarmonyOSの中から、パッケージのインストールやシステムファイルの変更ができます。タップでダウンロード（%1$s）してインストールします</string>
     <string name="droidmony_in_harmonyos_there">インストール済み。タップで開きます</string>
     <string name="this_name_is_reserved">%1$sはDroidmony自身のアプリの名前です</string>
     <string name="there_is_already_one">同じ名前のものがすでにあります</string>

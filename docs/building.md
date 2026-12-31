@@ -22,7 +22,7 @@ Then:
 
 **The key.** The first build makes `build/debug.jks`. Another one is named by `DROIDMONY_KEY`, `DROIDMONY_KEY_ALIAS` and `DROIDMONY_KEY_PASS_FILE`, a file with nothing but the passphrase; `VARIANT=debug` never uses it. Android accepts an update only with the same key; with another one the app has to be removed first, and every container goes with it. How a release is made: [releasing.md](releasing.md).
 
-**Droidmony Tools**, the app for HarmonyOS in `harmony/`, is compiled by DevEco Studio, which GitHub does not have. So what it compiles lies in the repository, as `tools/inside.zip`, and `build.sh` makes the package from it, with the version name and code of Droidmony itself. After a change in `harmony/` run `sh harmony/build.sh` and commit `tools/inside.zip` with it. Until then GitHub builds the app without Droidmony Tools and says so; a release stops.
+**Droidmony Tools**, the app for HarmonyOS in `harmony/`, is compiled by DevEco Studio, which GitHub does not have. So what it compiles lies in the repository, as `tools/inside.zip`. It is not in the APK: that only knows the commit and the checksum (`tools/inside.py tell`), and the app fetches the file from GitHub when the user wants it, and gives it Droidmony's own version. After a change in `harmony/` run `sh harmony/build.sh` and commit `tools/inside.zip` with it; until that commit is on GitHub, the app cannot fetch it. A release stops if the two do not belong together.
 
 The same sources give the same file with the same DevEco Studio, so everybody can check it. In a pull request of somebody else the file is not taken over but compiled anew.
 

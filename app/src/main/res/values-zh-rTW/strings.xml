@@ -725,7 +725,7 @@
     <string name="received_packages">已接收（%1$s）</string>
     <string name="lan_url_copied">已複製網址到剪貼簿</string>
     <string name="droidmony_in_harmonyos">Droidmony Tools</string>
-    <string name="droidmony_in_harmonyos_note">在 HarmonyOS 內安裝套件、修改系統檔案</string>
+    <string name="droidmony_in_harmonyos_note">在 HarmonyOS 內安裝套件、修改系統檔案。點一下即可下載（%1$s）並安裝</string>
     <string name="droidmony_in_harmonyos_there">已安裝，點一下即可開啟</string>
     <string name="this_name_is_reserved">%1$s 是 Droidmony 自身應用程式的名稱</string>
     <string name="there_is_already_one">已有同名項目</string>

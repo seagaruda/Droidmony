@@ -782,7 +782,7 @@
     <string name="received_packages">المستلَم (%1$s)</string>
     <string name="lan_url_copied">نُسخ العنوان إلى الحافظة</string>
     <string name="droidmony_in_harmonyos">Droidmony Tools</string>
-    <string name="droidmony_in_harmonyos_note">تثبيت الحزم وتعديل ملفات النظام من داخل HarmonyOS</string>
+    <string name="droidmony_in_harmonyos_note">تثبيت الحزم وتعديل ملفات النظام من داخل HarmonyOS. انقر للتنزيل (%1$s) والتثبيت</string>
     <string name="droidmony_in_harmonyos_there">مثبّت، انقر للفتح</string>
     <string name="this_name_is_reserved">%1$s هو اسم تطبيق Droidmony نفسه</string>
     <string name="there_is_already_one">يوجد عنصر بهذا الاسم</string>

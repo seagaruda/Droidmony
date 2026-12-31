@@ -238,11 +238,13 @@ object Installer {
     fun hap(c: Context, id: String, files: List<Uri>, say: Say, resign: Boolean = false, grantAcls: Boolean = true): Job =
         installPackages(c, id, files.map { u -> val nm = name(c, u); PkgSource(nm) { c.contentResolver.openInputStream(u) ?: throw IOException(nm) } }, say, resign, grantAcls)
 
-    fun hapFiles(c: Context, id: String, files: List<File>, say: Say, resign: Boolean = false, grantAcls: Boolean = true, deleteAfter: Boolean = false, ours: Boolean = false): Job {
+    fun hapFiles(c: Context, id: String, files: List<File>, say: Say, resign: Boolean = false, grantAcls: Boolean = true, deleteAfter: Boolean = false): Job {
         val home = c.filesDir.canonicalFile.path + File.separator
         val checked = files.map { it.canonicalFile.also { can -> require(can.path.startsWith(home)) { it.name } } }
-        return installPackages(c, id, checked.map { f -> PkgSource(f.name) { f.inputStream() } }, say, resign, grantAcls, ours) { if (deleteAfter) checked.forEach { it.delete() }; if (ours) Inside.arrived(c, id) }
+        return installPackages(c, id, checked.map { f -> PkgSource(f.name) { f.inputStream() } }, say, resign, grantAcls) { if (deleteAfter) checked.forEach { it.delete() } }
     }
+    /** Droidmony's own app in HarmonyOS. */
+    fun tools(c: Context, id: String, say: Say, open: () -> java.io.InputStream): Job = installPackages(c, id, listOf(PkgSource("Droidmony-tools.hap", open)), say, false, true, true) { Inside.arrived(c, id) }
 
     private fun installPackages(c: Context, id: String, sources: List<PkgSource>, say: Say, resign: Boolean, grantAcls: Boolean, ours: Boolean = false, onSuccess: () -> Unit = {}): Job {
         val names = sources.map { it.name }; val dir = File(Store.root(c, id), "data/local/tmp/droidmony-" + System.currentTimeMillis().toString(36))

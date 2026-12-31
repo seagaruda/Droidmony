@@ -796,7 +796,7 @@
     <string name="received_packages">Received (%1$s)</string>
     <string name="lan_url_copied">Address copied to clipboard</string>
     <string name="droidmony_in_harmonyos">Droidmony Tools</string>
-    <string name="droidmony_in_harmonyos_note">Install packages and change system files from inside HarmonyOS</string>
+    <string name="droidmony_in_harmonyos_note">Install packages and change system files from inside HarmonyOS. Tap to download (%1$s) and install it</string>
     <string name="droidmony_in_harmonyos_there">Installed; tap to open</string>
     <string name="this_name_is_reserved">%1$s is the name of Droidmony\'s own app</string>
     <string name="there_is_already_one">There is already something with this name</string>

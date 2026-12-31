@@ -12,26 +12,32 @@ import java.util.concurrent.Executors
 /**
  * Droidmony's own app in HarmonyOS (folder harmony/): installs packages and changes files of the container it is in. It can do nothing by itself; it asks here. It asks through files in its own data folder, which HarmonyOS
  * shows to no other app: ask/N is a question in JSON, answer/N the answer, data/ holds what goes to and fro. No port, no service that another app of HarmonyOS or Android could call.
- * Because Droidmony signs all packages with one key, another package with the name of this app would get at that folder: only the one that comes with Droidmony is installed under that name.
+ * Because Droidmony signs all packages with one key, another package with the name of this app would get at that folder: only the one that Droidmony itself fetches is installed under that name.
  */
 object Inside {
-    const val BUNDLE = "moe.n4tsu.ash.harmony"; private const val ASSET = "harmony.hap"; private const val TEXT = 1 shl 20
+    const val BUNDLE = "moe.n4tsu.ash.harmony"; private const val TEXT = 1 shl 20
     private val worker = Executors.newFixedThreadPool(3) { Thread(it, "msh-inside").apply { isDaemon = true } }
     private var eye: FileObserver? = null; private var seen: File? = null; private var tries = 0; private var next = 0L; private var update: Job? = null; private val jobs = java.util.concurrent.ConcurrentHashMap<Int, Job>(); private val tasks = java.util.concurrent.ConcurrentHashMap<Int, Chores.Task>()
 
     /** Whether this Droidmony was built with the app. */
-    fun here(c: Context) = try { c.assets.open(ASSET).close(); true } catch (e: IOException) { false }
+    fun about(c: Context): Tools? = try { Tools(c.assets.open("tools.json").use { it.readBytes().decodeToString() }) } catch (e: IOException) { null }
     fun installed(c: Context, id: String) = File(Store.root(c, id), "data/app/el1/bundle/public/$BUNDLE").isDirectory
-    private fun unpack(c: Context) = File(c.filesDir, "Droidmony-tools.hap").also { f -> c.assets.open(ASSET).use { i -> f.outputStream().use { i.copyTo(it) } } }
-    fun install(c: Context, id: String, say: Say): Job = Installer.hapFiles(c, id, listOf(unpack(c)), say, deleteAfter = true, ours = true)
+    private fun kept(c: Context) = File(c.filesDir, "tools.zip")
+    private fun kept(c: Context, t: Tools) = kept(c).takeIf { it.length() == t.size }?.readBytes()?.takeIf(t::good)
+    /** The parts of the app, from GitHub if they are not here yet. Not on the main thread. */
+    private fun parts(c: Context, t: Tools): ByteArray = kept(c, t) ?: run { val u = java.net.URL(t.url).openConnection() as java.net.HttpURLConnection
+        try { u.connectTimeout = 10000; u.readTimeout = 15000; u.setRequestProperty("User-Agent", "Droidmony"); if (u.responseCode != 200) throw IOException("GitHub: ${u.responseCode}")
+            val b = u.inputStream.use { it.readNBytes(t.size.toInt() + 1) }; if (!t.good(b)) throw IOException("Droidmony Tools: SHA-256"); val n = File(c.filesDir, "tools.zip.new"); n.writeBytes(b); if (!n.renameTo(kept(c))) throw IOException("$n"); b } finally { u.disconnect() } }
+    fun install(c: Context, id: String, say: Say): Job { val t = about(c)!!; return Installer.tools(c, id, say) { Tools.hap(parts(c, t), Installer.version(c), code(c)).inputStream() } }
+    private fun code(c: Context) = c.packageManager.getPackageInfo(c.packageName, 0).longVersionCode
     /** From Installer, once HarmonyOS has taken it. */
-    fun arrived(c: Context, id: String) { Store.change(c, id, Settings.INSIDE, stamp(c)) }
+    fun arrived(c: Context, id: String) { about(c)?.let { Store.change(c, id, Settings.INSIDE, stamp(c, it)) } }
     /** What tells one build of the app from another. */
-    private fun stamp(c: Context) = c.assets.open(ASSET).use { i -> val d = java.security.MessageDigest.getInstance("SHA-256"); val b = ByteArray(1 shl 16); while (true) { val n = i.read(b); if (n < 0) break; d.update(b, 0, n) }; d.digest().joinToString("") { "%02x".format(it) }.take(16) }
+    private fun stamp(c: Context, t: Tools) = "${t.sum.take(16)}-${code(c)}"
 
-    /** Asked again and again while HarmonyOS runs. A container that never had it gets it, an installed one is brought up to date, and one that was uninstalled stays away; HarmonyOS takes packages only when its start is complete. */
+    /** Asked again and again while HarmonyOS runs. Where the app is installed it is brought up to date; it comes into a container only when the user asks for it. HarmonyOS takes packages only when its start is complete. */
     @JvmStatic fun follow(c: Context, id: String, started: Boolean) { val ask = File(Store.root(c, id), "data/app/el2/100/base/$BUNDLE/files/door/ask")
-        if (started && tries < 5 && update?.running != true && android.os.SystemClock.elapsedRealtime() > next) { val had = Store.conf(c, id)[Settings.INSIDE]; if (here(c) && (installed(c, id) || had.isEmpty()) && had != stamp(c)) { tries++; update = install(c, id, Store.say(c)); next = android.os.SystemClock.elapsedRealtime() + 15000 } else tries = 5 }
+        if (started && tries < 5 && update?.running != true && android.os.SystemClock.elapsedRealtime() > next) { val t = about(c); if (t != null && installed(c, id) && Store.conf(c, id)[Settings.INSIDE] != stamp(c, t)) { tries++; next = android.os.SystemClock.elapsedRealtime() + 15000; if (kept(c, t) != null) update = install(c, id, Store.say(c)) else worker.execute { try { parts(c, t) } catch (e: IOException) { Log.w("msh", "Droidmony Tools", e) } } } else tries = 5 }
         if (eye != null) { if (seen!!.isDirectory) return; eye!!.stopWatching(); eye = null }; if (!ask.isDirectory) return
         seen = ask; eye = object : FileObserver(ask, MOVED_TO) { override fun onEvent(event: Int, path: String?) { if (path != null) worker.execute { answer(c, id, ask, path) } } }.also { it.startWatching() }
         worker.execute { ask.list()?.forEach { answer(c, id, ask, it) } } }

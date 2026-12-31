@@ -70,8 +70,8 @@ jobs:
         env:
           DROIDMONY_APP_ID: moe.n4tsu.ash.maleoon # beside the real Droidmony, not in its place
           DROIDMONY_LABEL: Droidmony 910
-          TOOLS: ${{ inputs.cache == 'no' && 'must' || '' }} # a release has Droidmony Tools in it
         run: |
+          sed -i "s/android:targetPackage=\"moe.n4tsu.ash\"/android:targetPackage=\"$DROIDMONY_APP_ID\"/" app/src/main/res/xml/shortcuts.xml # Android takes no name from the resources here
           sh build.sh
           echo "sha256=$(sha256sum build/droidmony.apk | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
       - name: Licences of the libraries
