@@ -238,7 +238,7 @@ static VkResult lentFit(VkImage& image, VkFormat own) {
     return VK_SUCCESS;
 }
 // A buffer of plain bytes (what Android has no format for, video): an image over it lies as the driver lays out a linear one. That has to be how HarmonyOS lays it out.
-// So the app's allocator takes the driver's rows (android_vk_lent, spawn.cc). If they differ all the same, an image as wide as the row fits, and shows a margin; planes at other places are bound one by one
+// So the allocator takes the driver's rows and its place for the second plane (android_vk_lent, spawn.cc). If they differ all the same, an image as wide as the row fits, and shows a margin; planes at other places are bound one by one
 static VkResult lentLinear(VkImage& image, VkDeviceSize bytes, uint32_t& types) {
     LentImage l{};
     if (!lentImage(image, l)) return VK_ERROR_INVALID_EXTERNAL_HANDLE;

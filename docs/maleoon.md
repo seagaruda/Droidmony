@@ -22,7 +22,7 @@ This driver has no extended dynamic state either, and zink's way for that is har
 
 HarmonyOS is not told that the GPU is HUAWEI's: it is made for that GPU with HUAWEI's own driver, and might count on more than Android's has.
 
-Video and camera pictures have no format that both sides know. They are given to the driver as a linear image. The app asks the driver how long it makes the rows of one, and HarmonyOS' allocator makes them the same. The driver 1.2.231 does not say what such a buffer is good for (-1000072003) if it is asked for the format as well, which plain bytes do not have.
+Video and camera pictures have no format that both sides know. They are given to the driver as a linear image. The app asks the driver how long it makes the rows of one and at what addresses it puts the second plane, and HarmonyOS' allocator does the same: the Maleoon reads the colours from the next multiple of 4096 bytes behind the brightness, whatever lies there. A film of 1260x2844, the one of the start, had them 2048 bytes before that, and a green stripe from top to bottom. The driver 1.2.231 does not say what such a buffer is good for (-1000072003) if it is asked for the format as well, which plain bytes do not have.
 
 ## The compiler
 
@@ -34,6 +34,8 @@ Of what else it dies nobody knows yet. So a fault in there ends only the call (`
 
 **It stops at about 8 %, before anything is drawn.** That is no matter of the GPU. HarmonyOS' programs sign their return addresses with the processor's B key, and on the kernel of HarmonyOS 4.2 a forked child has another one, so that the child ends with SIGILL (`signal : 4` in `kmsg`) as soon as it returns ([#250](https://github.com/NarYuki/Droidmony/issues/250), a Kirin 9000WE; the same on a Mate 60 Pro). #247 helps where the kernel advertises the keys (PACA). The Kirin 9000S checks with the B key and does not advertise it, so that nothing was done there. Now the runtime tries whether a key is on (`pac_setup` in `runtime/filter.cc`) and lets a program go on after such a SIGILL (`tests/pac.cc`). The second line of `rt.log` says what was found: `msh: pac ... keys=2 fork=6` is the B key alone, another one in a child; `msh: fpac-fix` names the programs that were helped and counts how often. `programs.txt` shows where each program waits at the moment the logs are saved.
 
+**HarmonyOS starts anew whenever one comes back to it.** HUAWEI's phones stop an app soon after another one is in front, the service and its notification notwithstanding. HarmonyOS' programs are processes of their own and run on; the next one that needs the app waits for it, and HarmonyOS' watchdog ends it after some seconds, at last with the whole system (`sysfreeze-render_service` among the crashes; seen on the Mate 60 Pro with HarmonyOS 4.2 after less than a minute). What helps is in the phone's settings: app launch managed by hand with activity in the background allowed, no battery optimisation, and the app's card locked among the recent ones.
+
 Droidmony's exported logs have it all. `gpu.log` is new, and is written even where the phone keeps an app's lines out of Android's log:
 
 | Line in `gpu.log` | What it says |
@@ -42,11 +44,12 @@ Droidmony's exported logs have it all. `gpu.log` is new, and is written even whe
 | `GPU Maleoon 910 (vendor=0x19e5 ...) ... lent=1` | the driver was opened, and gets lent buffers |
 | `buffer 1260x2720, Android's format 1 ...: imported (0)` | a buffer of HarmonyOS' has reached the driver; `NOT imported (-1000072003)`: the driver does not take it |
 | `first picture: 1 layers` | HarmonyOS' picture is on its way to the panel |
-| `linear image ... which does NOT fit` | a video picture will be skewed or shows a margin |
+| `linear image ... which does NOT fit` | a video picture will be skewed, or show a margin or a green stripe |
 | `shader NOT taken`, `graphics pipeline NOT made` | the driver's compiler does not know what the shader asks for; the numbers are SPIR-V's capabilities |
 | `the corners of a geometry or tessellation shader are gathered in a block` | a shader was rewritten before the compiler got it |
 | `the phone's shader compiler ended with signal 11 at a graphics pipeline` | and the program went on; what this pipeline draws is missing. The lines `spv ...` after it are the shaders |
 | `worker ... ended by signal 11` | the driver crashed |
+| `Android had stopped this app for 540 s` | see "HarmonyOS starts anew" above; `now/ends.txt` has what Android says about the times it ended the app |
 
 `/data/log/mesa.log` in the container (in the exported logs, too) says why a program of HarmonyOS' could not use the GPU.
 

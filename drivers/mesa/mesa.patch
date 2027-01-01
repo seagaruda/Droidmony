@@ -166,7 +166,7 @@
  dri2_teardown_device(struct dri2_egl_display *dri2_dpy)
 --- a/src/egl/drivers/dri2/platform_ohos.c
 +++ b/src/egl/drivers/dri2/platform_ohos.c
-@@ -0,0 +1,344 @@
+@@ -0,0 +1,346 @@
 +/*
 + * EGL on HarmonyOS, for zink on the phone's own Vulkan driver (msh).
 + * Windows go through kopper: the system's Vulkan loader brings the swapchain for its windows. Buffers of the system become EGL images as dma-bufs.
@@ -379,9 +379,11 @@
 +      _eglError(EGL_BAD_PARAMETER, "eglCreateImage: format");
 +      return NULL;
 +   }
-+   /* the layout of msh's gpu/gralloc.cc: rows of `stride` bytes, the colours of video behind an even number of rows */
++   /* the layout of drivers/display/gralloc.cc: rows of `stride` bytes, the colours of video behind an even number of rows,
++    * and behind a gap of less than a page where the GPU's driver has them at a round address (d_colours in protocol/disp.h) */
 +   bool yuv = fourcc == DRM_FORMAT_NV12 || fourcc == DRM_FORMAT_NV21 || fourcc == DRM_FORMAT_P010;
-+   int fds[2] = {h->fd, h->fd}, strides[2] = {h->stride, h->stride}, offsets[2] = {0, h->stride * ((h->height + 1) & ~1)};
++   int first = h->stride * ((h->height + 1) & ~1), gap = h->size - first / 2 * 3;
++   int fds[2] = {h->fd, h->fd}, strides[2] = {h->stride, h->stride}, offsets[2] = {0, first + (gap > 0 && gap < 4096 ? gap : 0)};
 +   unsigned error = 0;
 +   struct dri_image *img = dri2_from_dma_bufs(dri2_dpy->dri_screen_render_gpu, h->width, h->height, fourcc, DRM_FORMAT_MOD_LINEAR, fds, yuv ? 2 : 1, strides, offsets,
 +                                              yuv ? __DRI_YUV_COLOR_SPACE_ITU_REC709 : __DRI_YUV_COLOR_SPACE_UNDEFINED, yuv ? __DRI_YUV_NARROW_RANGE : __DRI_YUV_RANGE_UNDEFINED,

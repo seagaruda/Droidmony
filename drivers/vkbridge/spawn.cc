@@ -109,7 +109,8 @@ extern "C" __attribute__((visibility("default"))) void android_vk_spawn(int s, u
 }
 
 // The rows of a linear image are multiples of so many bytes. HarmonyOS' video pictures have to lie like that (drivers/display/gralloc.cc), as nobody can tell the driver how they do
-static uint32_t rowsOf(VkPhysicalDevice gpu) {
+// The same of the place where the second plane of one begins (`second`): the Maleoon has it at multiples of 4096 bytes, and reads it there whatever lies there
+static uint32_t rowsOf(VkPhysicalDevice gpu, uint32_t& second) {
     float one = 1;
     VkDeviceQueueCreateInfo q{VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO, nullptr, 0, 0, 1, &one};
     VkDeviceCreateInfo c{VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO};
@@ -117,15 +118,17 @@ static uint32_t rowsOf(VkPhysicalDevice gpu) {
     VkDevice d{};
     if (VkResult r = vkCreateDevice(gpu, &c, nullptr, &d)) { WARN("rows of linear images: no device (%d)", r); return 64; }
     VkFormatProperties about[2]{};
-    auto row = [&](VkFormat f, uint32_t width) {
+    auto row = [&](VkFormat f, uint32_t width, uint32_t height = 64, VkDeviceSize* plane = nullptr, VkDeviceSize* whole = nullptr) {
         VkImageCreateInfo i{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
-        i.imageType = VK_IMAGE_TYPE_2D; i.format = f; i.extent = {width, 64, 1}; i.mipLevels = i.arrayLayers = 1;
+        i.imageType = VK_IMAGE_TYPE_2D; i.format = f; i.extent = {width, height, 1}; i.mipLevels = i.arrayLayers = 1;
         i.samples = VK_SAMPLE_COUNT_1_BIT; i.tiling = VK_IMAGE_TILING_LINEAR; i.usage = VK_IMAGE_USAGE_SAMPLED_BIT;
         VkImage image{};
         if (vkCreateImage(d, &i, nullptr, &image)) return 0u;
-        VkImageSubresource s{VkImageAspectFlags(f == VK_FORMAT_R8_UNORM ? VK_IMAGE_ASPECT_COLOR_BIT : VK_IMAGE_ASPECT_PLANE_0_BIT), 0, 0};
-        VkSubresourceLayout l{};
+        VkImageSubresource s{VkImageAspectFlags(f == VK_FORMAT_G8_B8R8_2PLANE_420_UNORM ? VK_IMAGE_ASPECT_PLANE_0_BIT : VK_IMAGE_ASPECT_COLOR_BIT), 0, 0};
+        VkSubresourceLayout l{}, other{};
         vkGetImageSubresourceLayout(d, image, &s, &l);
+        if (plane) { s.aspectMask = VK_IMAGE_ASPECT_PLANE_1_BIT; vkGetImageSubresourceLayout(d, image, &s, &other); *plane = other.offset - l.offset; }
+        if (whole) { VkMemoryRequirements need{}; vkGetImageMemoryRequirements(d, image, &need); *whole = need.alignment; }
         vkDestroyImage(d, image, nullptr);
         return uint32_t(l.rowPitch);
     };
@@ -138,13 +141,20 @@ static uint32_t rowsOf(VkPhysicalDevice gpu) {
         small[i] = row(formats[i], 270);
         if (full && next > full) step[i] = next - full;
     }
+    // all places of the second plane together: their lowest bit is what they are multiples of
+    VkDeviceSize places = 0, alone = 0;
+    if (step[0]) for (uint32_t h = 2; h <= 32; h += 2) { VkDeviceSize at = 0; row(formats[0], 270, h, &at); places |= at; }
+    row(VK_FORMAT_R8G8_UNORM, 135, 64, nullptr, &alone); // the colours as a picture of their own, as OpenGL takes them
+    const VkDeviceSize round = places ? places & -places : alone;
+    second = round <= 4096 && !(round & (round - 1)) ? uint32_t(round) : 0;
     vkDestroyDevice(d, nullptr);
+    LOG("the second plane of a linear image: at multiples of %llu, as one of its own at multiples of %llu", (unsigned long long)(places & -places), (unsigned long long)alone);
     LOG("rows of linear images: multiples of %u for video (features %x, optimal %x), of %u for bytes (features %x); 270 wide: %u, %u", step[0], about[0].linearTilingFeatures, about[0].optimalTilingFeatures, step[1], about[1].linearTilingFeatures, small[0], small[1]);
     const uint32_t s = step[0] ? step[0] : step[1];
     return s && s <= 4096 && !(s & (s - 1)) ? s : 64;
 }
-// Whether Android's driver takes buffers of Android's, but no dma-bufs: 0 if not, else its rows (rowsOf)
-extern "C" __attribute__((visibility("default"))) int android_vk_lent() {
+// Whether Android's driver takes buffers of Android's, but no dma-bufs: 0 if not, else its rows, and the places of a second plane (rowsOf)
+extern "C" __attribute__((visibility("default"))) int android_vk_lent(uint32_t* second) {
     VkApplicationInfo app{VK_STRUCTURE_TYPE_APPLICATION_INFO};
     app.apiVersion = VK_API_VERSION_1_1;
     VkInstanceCreateInfo ic{VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO};
@@ -162,7 +172,7 @@ extern "C" __attribute__((visibility("default"))) int android_vk_lent() {
                 dmabuf |= !strcmp(all[i].extensionName, "VK_EXT_external_memory_dma_buf");
             }
         free(all);
-        if (buffers && !dmabuf) row = rowsOf(gpu);
+        if (buffers && !dmabuf) row = rowsOf(gpu, *second);
     }
     vkDestroyInstance(instance, nullptr);
     return int(row);

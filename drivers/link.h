@@ -30,6 +30,7 @@ void*operator new(size_t n){ return calloc(1,n); } void operator delete(void*p)n
 struct NB { u32 id; u64 off,size; u32 w,h,stride,fmt; u64 usage; }; // off: the inode, which names a dma-buf in every process
 struct PL { NB nb; int dst[4],crop[4]; u32 alpha,blend,flags,color; };
 struct BufferHandle { int fd,width,stride,height,size,format; u64 usage; void*virAddr; u64 phyAddr; u32 reserveFds,reserveInts; int reserve[]; };
+static inline u64 uv_at(const BufferHandle&h){ return d_colours((u32)h.stride,(u32)h.height,(u32)h.size); } // the colours of a video picture
 // KGSL SYNCSOURCE_CREATE, CREATE_FENCE and SIGNAL_FENCE use these layouts.
 struct SyncSource { u32 id,pad[3]; };
 struct SourceFence { u32 id; int fd; u32 pad[4]; };

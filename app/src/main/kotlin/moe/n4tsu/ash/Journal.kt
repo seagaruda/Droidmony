@@ -33,6 +33,8 @@ object Journal {
     /** What Android's log still has of Droidmony, its earlier processes included. */
     private fun android(to: File) { val p = ProcessBuilder("/system/bin/logcat", "-d", "-v", "threadtime", "-t", "20000").redirectErrorStream(true).redirectOutput(to).start(); if (!p.waitFor(5, TimeUnit.SECONDS)) p.destroyForcibly() }
 
+    /** Why Android ended the app's processes lately (ApplicationExitInfo). */
+    private fun ends(c: Context): String = try { c.getSystemService(android.app.ActivityManager::class.java).getHistoricalProcessExitReasons(c.packageName, 0, 24).joinToString("\n") { "${java.time.Instant.ofEpochMilli(it.timestamp)} ${it.processName} ${it.pid}: reason ${it.reason}, status ${it.status}, importance ${it.importance}, ${it.rss shr 10} MB, ${it.description}" } } catch (e: RuntimeException) { "$e" }
     /** HarmonyOS' programs as they are at this moment, each thread with the call it waits in: of a start that hangs no log says where. */
     private fun programs(): String { val r = { p: String -> Store.read(File(p)).trim() }; val b = StringBuilder("pid parent state name; signals blocked and caught; then its threads: id state name, where in the kernel, call and arguments\n")
         for (p in (File("/proc").list() ?: emptyArray()).mapNotNull { it.toIntOrNull() }.sorted()) { val line = r("/proc/$p/cmdline"); if (!line.startsWith("msh\u0000") || b.length > 1 shl 20) continue
@@ -54,6 +56,7 @@ object Journal {
         val t = File.createTempFile("log", null, c.cacheDir); try { android(t); put("now/app.log") { t.inputStream() }
             if (up) { Store.process(c, d.id, "hilog -x").let { p -> t.outputStream().use { o -> val w = Thread { try { p.inputStream.copyTo(o) } catch (e: IOException) { } }; w.start(); if (!p.waitFor(20, TimeUnit.SECONDS)) p.destroyForcibly(); w.join(1000) } }; put("now/hilog.txt") { t.inputStream() } } } finally { t.delete() }
         put("now/programs.txt") { programs().byteInputStream() }
+        put("now/ends.txt") { ends(c).byteInputStream() }
         for (i in 0..KEEP) for (n in files) File(folder(base, i), n).let { if (it.length() > 0 && !(i == 0 && n == "app.log")) put((if (i == 0) "now" else "before.$i") + "/$n") { it.inputStream() } }
         File(Store.root(c, d.id), "data/log/mesa.log").let { if (it.length() > 0) put("now/mesa.log") { tail(it) } }
         for (f in crashes(base).take(100)) put("crashes/${f.name}") { f.inputStream() }
