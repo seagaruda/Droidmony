@@ -1,0 +1,70 @@
+# For a short time only: a package that was downloaded at its right size "has no certificate" on a phone. Which damage is called that, and how can it come about?
+name: Install
+on:
+  push:
+    branches: [maleoon910-vkbridge]
+    paths: [.github/workflows/install.yml]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  damage:
+    name: What Android 12 says of damaged copies
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: The packages, and the sum of each of their megabytes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          R: ${{ github.repository }}
+        run: |
+          mkdir p; cd p
+          for a in 136:18339361227 146:18381410805 147:18382563244; do curl -sSL -H "Authorization: Bearer $GH_TOKEN" -o "${a%%:*}.apk" "https://api.github.com/repos/$R/actions/artifacts/${a#*:}/zip"; done
+          sha256sum *.apk
+          cat > /tmp/parts.py <<'PY'
+          import hashlib, sys, zipfile
+          M = 1 << 20
+          for f in sys.argv[1:]:
+              d = open(f, 'rb').read(); print('SUMS', f, len(d), ''.join(hashlib.sha256(d[i:i + M]).hexdigest()[:6] for i in range(0, len(d), M)))
+              z = sorted((i.header_offset, i.filename) for i in zipfile.ZipFile(f).infolist()); print('FILES', f, [(o, n) for o, n in z if n in ('AndroidManifest.xml', 'resources.arsc', 'classes.dex') or n.endswith('.so')][:12], 'last', z[-1])
+          d = bytearray(open('147.apk', 'rb').read()); n = len(d); q = n // 4
+          def out(name, b): open(name + '.apk', 'wb').write(b)
+          def hole(a, b, fill=b''):
+              c = bytearray(d); c[a:b] = (fill + bytes(b - a))[:b - a]; return c
+          said = b'<?xml version="1.0" encoding="utf-8"?><Error><Code>AuthenticationFailed</Code><Message>Server failed to authenticate the request.</Message></Error>'
+          out('a_first_quarter_empty', hole(0, q)); out('b_second_quarter_empty', hole(q, 2 * q)); out('c_third_quarter_empty', hole(2 * q, 3 * q)); out('d_last_quarter_empty', hole(3 * q, n))
+          out('e_second_quarter_is_an_error_text', hole(q, 2 * q, said)); out('f_third_quarter_one_block_late', d[:2 * q] + bytes(4096) + d[2 * q:3 * q - 4096] + d[3 * q:])
+          out('g_cut_off_at_three_quarters', d[:3 * q]); out('h_last_64k_empty', hole(n - 65536, n)); out('i_one_byte', hole(20000000, 20000001)); out('j_first_64k_empty', hole(0, 65536))
+          PY
+          python3 /tmp/parts.py 136.apk 146.apk 147.apk; ls -l
+      - name: Android 12
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules > /dev/null; sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm
+          S=$(ls -d "$ANDROID_HOME"/cmdline-tools/*/bin | tail -1); I='system-images;android-31;google_apis;x86_64'; export ANDROID_AVD_HOME=$HOME/avd; mkdir -p "$ANDROID_AVD_HOME"
+          (yes || true) 2> /dev/null | "$S/sdkmanager" --install "$I" emulator platform-tools > /tmp/sdk.log 2>&1 || true; tail -1 /tmp/sdk.log
+          echo no | "$S/avdmanager" create avd -f -n t -k "$I" -d pixel_5 > /dev/null
+          nohup "$ANDROID_HOME/emulator/emulator" -avd t -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -no-metrics -memory 4096 -partition-size 8000 > /tmp/emu.log 2>&1 &
+          A="$ANDROID_HOME/platform-tools/adb"; "$A" start-server; B=no
+          for i in $(seq 1 100); do [ "$("$A" shell getprop sys.boot_completed 2> /dev/null | tr -d '\r')" = 1 ] && { B=yes; break; }; sleep 4; done
+          echo "up: $B"; [ $B = yes ] || { tail -25 /tmp/emu.log; exit 1; }
+          cd p; "$A" shell getprop ro.build.fingerprint
+          for f in 147 [a-j]_*; do f=${f%.apk}; echo "CASE $f"; "$A" push "$f.apk" /data/local/tmp/x.apk > /dev/null; "$A" shell pm install -r /data/local/tmp/x.apk 2>&1 | tr -d '\r' | cut -c1-330 || true; done
+  address:
+    name: How long GitHub's address for a download holds
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: In parts, and too late
+        env:
+          GH_TOKEN: ${{ github.token }}
+          R: ${{ github.repository }}
+        run: |
+          where() { curl -sS -o /dev/null -w '%{redirect_url}' -H "Authorization: Bearer $GH_TOKEN" "https://api.github.com/repos/$R/actions/artifacts/18382563244/zip"; }
+          ask() { curl -sS -D h -o b -H "Range: bytes=$2" "$1"; echo "$3: $(head -1 h | tr -d '\r') | $(grep -i '^content-length\|^content-type\|^content-range' h | tr -d '\r' | tr '\n' ' ')| $(stat -c %s b) bytes"; }
+          U=$(where); V=$(where); [ "$U" = "$V" ] && echo 'the same address twice' || echo 'a new address each time'
+          echo "asked $(date -u +%T), holds until $(echo "$U" | grep -o 'se=[^&]*')"
+          ask "$U" 8000000-8001023 'a part from the middle'
+          N=31538626; for i in 0 1 2 3; do curl -sS -o "part$i" -H "Range: bytes=$((N * i / 4))-$((N * (i + 1) / 4 - 1))" "$U" & done; wait; cat part0 part1 part2 part3 | sha256sum
+          sleep 625; date -u +%T
+          ask "$U" 8000000-8001023 'the same part after that time'; head -c 600 b | sed 's/sig=[^&<]*/sig=.../g; s/Signature[^<]*</Signature...</g'; echo
+          W=$(where); ask "$W" 8000000-8001023 'with a new address'
