@@ -51,6 +51,23 @@ static void on_ill(int sig,Info*i,Uc*u){
   Ksa d={0,0,0,0}; sc(N_sigaction,(u64)sig,(u64)&d,0,8);
   u64 m=1ul<<((u32)sig-1); sc(N_sigprocmask,1,(u64)&m,0,8);
   sc(N_tgkill,(u64)sc(N_getpid),(u64)sc(N_gettid),(u64)sig); }
+// The other half of it: the keys were on where a return address was signed and are off where it should be checked (the kernel of the Mate 60 Pro puts them on again for a while, after a processor has slept). The check does nothing then, and the program
+// returns to an address with the signature still in its upper bits. That ended every one of the 23 programs of HarmonyOS' that crashed there in a day. Without the signature it is the right address.
+// What the program itself wants done at SIGSEGV is kept in the kernel, in the place for a restorer, which is not used (without SA_RESTORER the way back is the kernel's own, in the vdso): so it belongs to the process and not to the memory, which a child
+// of posix_spawn shares with its parent while it takes all handlers back. In the two lowest bits of a handler: 1: only once (SA_RESETHAND), 2: it has not asked for siginfo
+enum : u64 { ONCE=0x80000000ul, RESTORER=0x04000000ul, SIGINFO=4 };
+static void on_segv(int sig,Info*i,Uc*u){
+  if(i->code>0&&u->pc==u->x[30]){ const u64 pc=u->pc,to=xpac(pc); if(to!=pc&&!(to&3)){ u->x[30]=u->pc=to; u->pstate&=~(3ul<<10);
+      static u64 count; u64 n=__atomic_add_fetch(&count,1,__ATOMIC_RELAXED),p=1; while(p<n)p*=10; if(p==n)say("msh: pac-ret prog=%s pid=%d pc=%x n=%d\n",prog?prog:"?",(u64)sc(N_getpid),pc,n); return; } }
+  Ksa k={0,0,0,0}; sc(N_sigaction,(u64)sig,0,(u64)&k,8); const u64 h=(u64)k.rest;
+  if(h>=4096){ if(h&1){ k.rest=nullptr; sc(N_sigaction,(u64)sig,(u64)&k,0,8); } ((void(*)(int,Info*,Uc*))(h&~3ul))(sig,i,u); return; }
+  if(h==1&&i->code<=0)return; // ignored, and only sent
+  Ksa d={0,0,0,0}; sc(N_sigaction,(u64)sig,(u64)&d,0,8); if(i->code<=0)sc(N_tgkill,(u64)sc(N_getpid),(u64)sc(N_gettid),(u64)sig); } // a fault comes again by itself, and ends the program as it would have
+i64 segv_action(const u64*act,u64*old,u64 size){ if(size!=8)return -EINVAL; u64 a[4],o[4]={0,0,0,0};
+  if(act){ memcpy(a,act,32); const u64 h=a[0],f=a[1]; a[0]=(u64)on_segv; a[1]=(f&~(ONCE|RESTORER))|SIGINFO; a[2]=h<4096?h:h|(f&ONCE?1:0)|(f&SIGINFO?0:2); a[3]&=~keep_sigs(); }
+  if(i64 r=sc(N_sigaction,11,act?(u64)a:0,old?(u64)o:0,8))return r;
+  if(old){ const u64 h=o[2]; if(o[0]==(u64)on_segv){ o[0]=h<4096?h:h&~3ul; o[1]=(o[1]&~(u64)SIGINFO)|(h>=4096&&!(h&2)?SIGINFO:0)|(h>=4096&&h&1?ONCE:0); o[2]=0; } memcpy(old,o,32); } return 0; }
+static void install_sigsegv(){ const u64 a[4]={0,0,0,0}; segv_action(a,nullptr,8); u64 m=1ul<<10; sc(N_sigprocmask,1,(u64)&m,0,8); }
 void install_sigill(){ Ksa a={(void*)on_ill,0x4|0x40000000|0x04000000,(void*)rt_sigreturn,0}; sc(N_sigaction,4,(u64)&a,0,8); u64 m=1ul<<3; sc(N_sigprocmask,1,(u64)&m,0,8); }
 #ifdef __aarch64__
 // Is a key in use here (1: A, 2: B), and is it the one of `was` (4, 8)? Addresses are only signed, never checked, so nothing can trap; pacia1716 and pacib1716 do nothing on a processor without keys.
@@ -59,7 +76,7 @@ static u32 keys(u64*was){ u64 a=signs(false),b=signs(true); u32 r=(a?1u:0u)|(b?2
 static u32 keys_forked(u64*was){ i64 p=sc(220,17); if(!p)sc(N_exit_group,keys(was)); int st=0; if(p<0||sc(260,(u64)p,(u64)&st)!=p)return 0xff; return (u32)st>>8&0xff; }
 // The first program tells what this kernel does with the keys, whatever it says of them: before and after they are switched off, in itself and in a child (of a child: 4 and 8 for a key as in the parent; c: off as before; 3: on again)
 void pac_setup(u64 hwcap,u64 hwcap2,bool tell){ u64 was[2]={0,0}; u32 on=keys(was)&3,child=tell?keys_forked(was):0; i64 ctl=-EINVAL;
-  if(on||hwcap&(1ul<<30)){ ctl=sc(N_prctl,60,0xf,0,0); if(ctl<0)ctl=sc(N_prctl,60,2,0,0); pac_trap=true; install_sigill(); }
+  if(on||hwcap&(1ul<<30)){ ctl=sc(N_prctl,60,0xf,0,0); if(ctl<0)ctl=sc(N_prctl,60,2,0,0); pac_trap=true; install_sigill(); install_sigsegv(); }
   if(tell){ u64 now[2]={0,0}; u32 off=keys(now)&3; say("msh: pac hwcap=%x hwcap2=%x ctl=%d get=%d keys=%x fork=%x, then keys=%x fork=%x\n",hwcap,hwcap2,ctl,sc(N_prctl,61),(u64)on,(u64)child,(u64)off,(u64)keys_forked(now)); } }
 #else
 void pac_setup(u64,u64,bool){ }
