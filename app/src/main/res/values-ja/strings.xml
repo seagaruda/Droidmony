@@ -23,7 +23,7 @@
     <string name="needs_6_gb_or_more">%1$s（必要: 6 GB以上）</string>
     <string name="free_space">空き容量</string>
     <string name="needs">%1$s（必要: %2$s以上）</string>
-    <string name="only_adreno_and_mali_are_supported">HarmonyOSの画面を表示できるのは、Adreno（Snapdragon）、Mali-G76（Kirin 990）、およびMali-G310・G610・G710以降のMali・ImmortalisのGPUです。ほかに、Android自身のVulkan 1.2ドライバー経由での表示を試験的に行えます（KirinのMaleoon、Pixel 10のPowerVRなど）。</string>
+    <string name="only_adreno_and_mali_are_supported">HarmonyOSの画面を表示するには、Adreno（Snapdragon）、Mali-G76（Kirin 990）、Mali-G310・G610・G710以降のMali・Immortalis、またはVulkan 1.2+対応GPU（Pixel 10のPowerVRなど）が必要です。</string>
     <string name="linux_4_19_or_newer">カーネル4.19以上が必要です。</string>
     <string name="not_enough_memory">メモリが足りません</string>
     <string name="memory_too_low">6 GB以上のメモリが必要です。それ未満の端末では、HarmonyOSの起動中にAndroidがDroidmonyを終了してしまいます。</string>

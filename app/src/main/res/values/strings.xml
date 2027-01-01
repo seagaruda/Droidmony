@@ -29,7 +29,7 @@
     <string name="free_space">Free space</string>
     <!-- %1$s: free space, like 20 GB; %2$s: space that is needed -->
     <string name="needs">%1$s · needs %2$s</string>
-    <string name="only_adreno_and_mali_are_supported">HarmonyOS can draw its screen on Adreno (Snapdragon), Mali-G76 (Kirin 990), newer Mali or Immortalis GPUs from Mali-G310, G610 and G710 on, and, as an experiment, through Android\'s own Vulkan 1.2 driver (Maleoon, PowerVR of the Pixel 10).</string>
+    <string name="only_adreno_and_mali_are_supported">HarmonyOS requires Adreno (Snapdragon), Mali-G76 (Kirin 990), newer Mali or Immortalis GPUs (from Mali-G310, G610 and G710 on), or a Vulkan 1.2+ GPU (such as Pixel 10 PowerVR).</string>
     <string name="linux_4_19_or_newer">Linux 4.19 or newer is needed.</string>
     <string name="not_enough_memory">Not enough memory</string>
     <string name="memory_too_low">At least 6 GB of RAM is needed. On phones with less memory, Android closes Droidmony while HarmonyOS is starting.</string>

@@ -9,6 +9,4 @@ int main(){
   for(u32 w=1;w<=4096;w++){ is(row(w,snapshot)==row(w,copy),"a snapshot and its copy differ",w); is(row(w,copy)>=w*4&&row(w,copy)%64==0,"a row the GPU cannot take",w);
     is(row(w,READ|RENDER|TEXTURE|DMA|COMPOSER)==d_row(w*4,4)&&row(w,READ|WRITE|RENDER|COMPOSER)==d_row(w*4,4)&&row(w,READ|RENDER|FB)==d_row(w*4,4),"a picture for the screen without Android's rows",w); }
   is(row(720,snapshot)==2880,"half of 1440",720); is(!d_screen(12,snapshot)&&!d_screen(12,copy),"asks Android for memory it does not need",720); is(d_screen(12,RENDER|TEXTURE|COMPOSER),"a window's picture",1440);
-  const u64 y=1536*2844,gap=4370432-y; is(d_colours(1536,2844,y+y/2)==y,"a film's colours without a gap",1260); is(d_colours(1536,2844,y+gap+y/2)==4370432,"a film's colours at a round address",1260); is(d_colours(64,151,64*152/2*3)==64*152,"an odd number of rows",64);
-  is(d_colours(1536,2844,0)==y&&d_colours(1536,2844,y+y/2+4096)==y,"a size that says nothing",1260);
   puts(bad?"FAILED":"rows: ok"); return bad!=0; }

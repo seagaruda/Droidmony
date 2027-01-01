@@ -23,7 +23,7 @@
     <string name="needs_6_gb_or_more">%1$s（需要：6 GB或更高）</string>
     <string name="free_space">可用空间</string>
     <string name="needs">%1$s（需要：至少%2$s）</string>
-    <string name="only_adreno_and_mali_are_supported">HarmonyOS的画面可由Adreno（Snapdragon）、Mali-G76（麒麟990）以及Mali-G310、G610、G710及更新的Mali、Immortalis GPU显示；此外可通过Android自带的Vulkan 1.2驱动显示（实验性，如麒麟的Maleoon、Pixel 10的PowerVR）。</string>
+    <string name="only_adreno_and_mali_are_supported">需要Adreno（Snapdragon）、Mali-G76（麒麟990）、Mali-G310/G610/G710及更新的Mali或Immortalis，或支持Vulkan 1.2+的GPU（如Pixel 10 PowerVR）才能显示HarmonyOS的画面。</string>
     <string name="linux_4_19_or_newer">需要4.19或更高版本的内核。</string>
     <string name="not_enough_memory">内存不足</string>
     <string name="memory_too_low">至少需要6 GB内存。内存低于此容量的设备在启动HarmonyOS时会被Android强制结束。</string>

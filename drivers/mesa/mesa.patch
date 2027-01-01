@@ -166,7 +166,7 @@
  dri2_teardown_device(struct dri2_egl_display *dri2_dpy)
 --- a/src/egl/drivers/dri2/platform_ohos.c
 +++ b/src/egl/drivers/dri2/platform_ohos.c
-@@ -0,0 +1,346 @@
+@@ -0,0 +1,348 @@
 +/*
 + * EGL on HarmonyOS, for zink on the phone's own Vulkan driver (msh).
 + * Windows go through kopper: the system's Vulkan loader brings the swapchain for its windows. Buffers of the system become EGL images as dma-bufs.
@@ -197,6 +197,8 @@
 +   uint64_t usage;
 +   void *virt;
 +   uint64_t phys;
++   uint32_t fds, ints;
++   int more[];
 +};
 +
 +static struct {
@@ -380,10 +382,10 @@
 +      return NULL;
 +   }
 +   /* the layout of drivers/display/gralloc.cc: rows of `stride` bytes, the colours of video behind an even number of rows,
-+    * and behind a gap of less than a page where the GPU's driver has them at a round address (d_colours in protocol/disp.h) */
++    * or where it says so beside the buffer (uv_at in drivers/link.h) */
 +   bool yuv = fourcc == DRM_FORMAT_NV12 || fourcc == DRM_FORMAT_NV21 || fourcc == DRM_FORMAT_P010;
-+   int first = h->stride * ((h->height + 1) & ~1), gap = h->size - first / 2 * 3;
-+   int fds[2] = {h->fd, h->fd}, strides[2] = {h->stride, h->stride}, offsets[2] = {0, first + (gap > 0 && gap < 4096 ? gap : 0)};
++   int uv = h->fds == 1 && h->ints == 2 && h->more[1] == 0x4d534831 ? h->more[2] : 0;
++   int fds[2] = {h->fd, h->fd}, strides[2] = {h->stride, h->stride}, offsets[2] = {0, uv ? uv : h->stride * ((h->height + 1) & ~1)};
 +   unsigned error = 0;
 +   struct dri_image *img = dri2_from_dma_bufs(dri2_dpy->dri_screen_render_gpu, h->width, h->height, fourcc, DRM_FORMAT_MOD_LINEAR, fds, yuv ? 2 : 1, strides, offsets,
 +                                              yuv ? __DRI_YUV_COLOR_SPACE_ITU_REC709 : __DRI_YUV_COLOR_SPACE_UNDEFINED, yuv ? __DRI_YUV_NARROW_RANGE : __DRI_YUV_RANGE_UNDEFINED,
@@ -1844,29 +1846,31 @@
        screen->info.have_KHR_external_memory_fd &&
        screen->info.have_EXT_external_memory_dma_buf &&
        screen->info.have_EXT_queue_family_foreign
-@@ -3892,10 +3895,12 @@
+@@ -3892,10 +3895,16 @@
        goto fail;
     }
  
 -   if (!screen->info.rb2_feats.nullDescriptor) {
--      mesa_loge("Zink requires the nullDescriptor feature of KHR/EXT robustness2.");
--      goto fail;
--   }
 +   /* Metal drivers exist that ignore the stride given with a vertex buffer (attributeStride:) and read far outside of it: strides go into the pipeline */
 +   if (zink_driverid(screen) == VK_DRIVER_ID_MOLTENVK)
 +      screen->have_dynamic_state_vertex_input_binding_stride = false;
-+   /* without nullDescriptor (Metal, HUAWEI's Maleoon): the context fills empty slots with ctx->null_buffer, null_view... */
++   /* without nullDescriptor (Metal, HUAWEI's Maleoon): the context fills empty slots with ctx->null_buffer, null_view... It has not been tried on a Mali without it */
++   if (!screen->info.rb2_feats.nullDescriptor && zink_driverid(screen) == VK_DRIVER_ID_MESA_PANVK) {
+       mesa_loge("Zink requires the nullDescriptor feature of KHR/EXT robustness2.");
+       goto fail;
+    }
 +   /* without maintenance5 (Maleoon) there is no format with nothing but alpha, and a driver may not even be asked about it */
 +   screen->driver_workarounds.missing_a8_unorm = !screen->info.have_KHR_maintenance5;
  
     if (zink_set_driver_strings(screen)) {
        mesa_loge("ZINK: failed to set driver strings\n");
-@@ -3984,6 +3989,11 @@
+@@ -3984,6 +3993,12 @@
  
     check_hic_shader_read(screen);
  
-+   screen->xfb_emu = debug_get_bool_option("ZINK_XFB_EMU", !screen->info.have_EXT_transform_feedback);
-+   if (screen->xfb_emu && !screen->info.feats.features.vertexPipelineStoresAndAtomics)
++   const bool vs_writes = screen->info.feats.features.vertexPipelineStoresAndAtomics;
++   screen->xfb_emu = debug_get_bool_option("ZINK_XFB_EMU", !screen->info.have_EXT_transform_feedback) && (vs_writes || zink_driverid(screen) != VK_DRIVER_ID_MESA_PANVK);
++   if (screen->xfb_emu && !vs_writes)
 +      mesa_logw("zink: vertex shaders cannot write here, transform feedback captures nothing");
 +   if (screen->xfb_emu)
 +      screen->info.have_EXT_transform_feedback = false;
