@@ -339,7 +339,8 @@ static VkResult lentImport(AAllocateMemory& a, const MemConfig& cfg, int fd) {
     AHardwareBuffer_Desc d{};
     AHardwareBuffer_describe(b.get(), &d);
     VkAndroidHardwareBufferFormatPropertiesANDROID f{VK_STRUCTURE_TYPE_ANDROID_HARDWARE_BUFFER_FORMAT_PROPERTIES_ANDROID};
-    VkAndroidHardwareBufferPropertiesANDROID p{VK_STRUCTURE_TYPE_ANDROID_HARDWARE_BUFFER_PROPERTIES_ANDROID, &f};
+    // Plain bytes have no format. Asked for it nevertheless, the driver of a Mate 60 Pro (1.2.231) says that there is no such buffer: no video and no picture of the camera
+    VkAndroidHardwareBufferPropertiesANDROID p{VK_STRUCTURE_TYPE_ANDROID_HARDWARE_BUFFER_PROPERTIES_ANDROID, d.format == AHARDWAREBUFFER_FORMAT_BLOB ? nullptr : &f};
     const char* step = "described";
     VkResult r = cfg.describe(a.device, b.get(), &p);
     auto* only = lent::find<VkMemoryDedicatedAllocateInfo>(c->pNext, VK_STRUCTURE_TYPE_MEMORY_DEDICATED_ALLOCATE_INFO);
