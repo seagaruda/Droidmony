@@ -46,12 +46,15 @@ jobs:
           for f in *.apk; do echo "== $f"; jarsigner -verify "$f" 2>&1 | grep -v '^$' | head -6; "$T/apksigner" verify -v --print-certs --min-sdk-version 31 --max-sdk-version 31 "$f" 2>&1 | grep -i 'verif\|warn\|error\|digest\|DN' | head -12; done
       - name: Android 12
         run: |
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules > /dev/null; sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm
-          S=$(ls -d "$ANDROID_HOME"/cmdline-tools/*/bin | tail -1); I='system-images;android-31;google_apis;x86_64'
-          yes | "$S/sdkmanager" --install "$I" emulator platform-tools > /tmp/sdk.log 2>&1 || tail -5 /tmp/sdk.log
-          echo no | "$S/avdmanager" create avd -n t -k "$I" -d pixel_5 > /dev/null
-          nohup "$ANDROID_HOME/emulator/emulator" -avd t -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -memory 4096 -partition-size 8000 > /tmp/emu.log 2>&1 &
-          A="$ANDROID_HOME/platform-tools/adb"; timeout 400 "$A" wait-for-device; for i in $(seq 1 120); do [ "$("$A" shell getprop sys.boot_completed | tr -d '\r')" = 1 ] && break; sleep 3; done
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules > /dev/null; sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm; ls -l /dev/kvm
+          S=$(ls -d "$ANDROID_HOME"/cmdline-tools/*/bin | tail -1); I='system-images;android-31;google_apis;x86_64'; export ANDROID_AVD_HOME=$HOME/avd; mkdir -p "$ANDROID_AVD_HOME"
+          (yes || true) 2> /dev/null | "$S/sdkmanager" --install "$I" emulator platform-tools > /tmp/sdk.log 2>&1 || true; tail -3 /tmp/sdk.log
+          echo no | "$S/avdmanager" create avd -f -n t -k "$I" -d pixel_5; "$S/avdmanager" list avd
+          nohup "$ANDROID_HOME/emulator/emulator" -avd t -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -no-metrics -memory 4096 -partition-size 8000 > /tmp/emu.log 2>&1 &
+          A="$ANDROID_HOME/platform-tools/adb"; "$A" start-server; B=no
+          for i in $(seq 1 100); do [ "$("$A" shell getprop sys.boot_completed 2> /dev/null | tr -d '\r')" = 1 ] && { B=yes; break; }; sleep 4; done
+          echo "up: $B"; tail -25 /tmp/emu.log; [ $B = yes ] || exit 1
           "$A" shell getprop ro.build.fingerprint; "$A" shell getprop ro.product.cpu.abilist
-          cd p; for n in 136 137 140 141 146 147; do echo "== $n over $("$A" shell dumpsys package moe.n4tsu.ash.maleoon | grep -m1 versionCode | tr -d '\r')"; "$A" logcat -c; "$A" install -r "$n.apk" 2>&1 | tail -2; "$A" logcat -d | grep -i 'PackageParser\|ApkSignature\|INSTALL_\|collect certificates\|PackageManager.*maleoon' | head -5; done
-          echo '== as an installer on the phone does it: from a file there'; "$A" uninstall moe.n4tsu.ash.maleoon; for n in 141 146 147; do "$A" push "$n.apk" /data/local/tmp/ > /dev/null; "$A" shell pm install -r "/data/local/tmp/$n.apk"; done
+          cd p; for n in 136 137 140 141 146 147; do echo "== $n over $("$A" shell dumpsys package moe.n4tsu.ash.maleoon | grep -m1 versionCode | tr -d '\r')"; "$A" logcat -c || true; "$A" install -r "$n.apk" 2>&1 | tail -2 || true; "$A" logcat -d | grep -i 'PackageParser\|ApkSignature\|INSTALL_\|collect certificates' | head -5 || true; done
+          echo '== from a file on the device'; "$A" uninstall moe.n4tsu.ash.maleoon || true; for n in 141 146 147; do "$A" push "$n.apk" /data/local/tmp/ > /dev/null; "$A" shell pm install -r "/data/local/tmp/$n.apk" || true; done
+          echo '== a damaged one, to see what is said then'; cp 147.apk x.apk; printf 'damaged' | dd of=x.apk bs=1 seek=20000000 conv=notrunc 2> /dev/null; "$A" install -r x.apk 2>&1 | tail -2 || true
