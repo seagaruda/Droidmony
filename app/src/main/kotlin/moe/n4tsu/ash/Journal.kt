@@ -30,9 +30,9 @@ object Journal {
     private fun android(to: File) { val p = ProcessBuilder("/system/bin/logcat", "-d", "-v", "threadtime", "-t", "20000").redirectErrorStream(true).redirectOutput(to).start(); if (!p.waitFor(5, TimeUnit.SECONDS)) p.destroyForcibly() }
 
     /** HarmonyOS' programs as they are at this moment, each thread with the call it waits in: of a start that hangs no log says where. */
-    private fun programs(): String { fun r(p: String) = Store.read(File(p)).trim(); val b = StringBuilder("pid parent state name; signals blocked and caught; then its threads: id state name, where in the kernel, call and arguments\n")
+    private fun programs(): String { val r = { p: String -> Store.read(File(p)).trim() }; val b = StringBuilder("pid parent state name; signals blocked and caught; then its threads: id state name, where in the kernel, call and arguments\n")
         for (p in (File("/proc").list() ?: emptyArray()).mapNotNull { it.toIntOrNull() }.sorted()) { val line = r("/proc/$p/cmdline"); if (!line.startsWith("msh\u0000") || b.length > 1 shl 20) continue
-            fun of(f: String) = r("$f/status").lines().associate { it.substringBefore(':') to it.substringAfter(':').trim() }; val s = of("/proc/$p")
+            val of = { f: String -> r("$f/status").lines().associate { it.substringBefore(':') to it.substringAfter(':').trim() } }; val s = of("/proc/$p")
             b.append("\n$p ${s["PPid"]} ${s["State"]} ${line.split('\u0000').drop(2).joinToString(" ").take(160)}; ${s["SigBlk"]} ${s["SigCgt"]}\n")
             for (t in (File("/proc/$p/task").list() ?: emptyArray()).sorted().take(40)) { val d = "/proc/$p/task/$t"; val w = of(d); b.append("  $t ${w["State"]?.take(1)} ${w["Name"]}, ${r("$d/wchan")}, ${r("$d/syscall")}\n") } }
         return b.toString() }
