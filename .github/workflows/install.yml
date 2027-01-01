@@ -1,0 +1,57 @@
+# For a short time only: does Android 12 itself take the test packages? One phone with HarmonyOS 4.2 says of some that they have no certificate
+name: Install
+on:
+  push:
+    branches: [maleoon910-vkbridge]
+    paths: [.github/workflows/install.yml]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  install:
+    name: On Android 12
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: The packages as GitHub hands them out
+        env:
+          GH_TOKEN: ${{ github.token }}
+          R: ${{ github.repository }}
+        run: |
+          mkdir p; cd p
+          for a in 136:18339361227 137:18370437019 140:18372797266 141:18375242995 146:18381410805 147:18382563244; do
+            curl -sSL -D "h${a%%:*}" -H "Authorization: Bearer $GH_TOKEN" -o "${a%%:*}.apk" "https://api.github.com/repos/$R/actions/artifacts/${a#*:}/zip"
+            grep -i '^HTTP\|^content-type\|^content-length\|^accept-ranges\|^content-encoding' "h${a%%:*}" | tr -d '\r' | tail -4 | tr '\n' ' '; echo
+          done
+          ls -l *.apk; sha256sum *.apk; file *.apk
+      - name: How they are made
+        run: |
+          cd p; T=$(ls -d "$ANDROID_HOME"/build-tools/* | tail -1)
+          cat > /tmp/look.py <<'PY'
+          import struct, sys, zipfile, hashlib
+          for f in sys.argv[1:]:
+              d = open(f, 'rb').read(); e = d.rfind(b'PK\x05\x06'); n, size, cd = struct.unpack('<HII', d[e+10:e+20]); comment = struct.unpack('<H', d[e+20:e+22])[0]
+              print(f'== {f}: {len(d)} bytes, {n} entries, directory at {cd} ({cd % 4096} past a page), {size} long, comment {comment}, after the end {len(d) - e - 22 - comment}')
+              if d[cd-16:cd] == b'APK Sig Block 42':
+                  s = struct.unpack('<Q', d[cd-24:cd-16])[0]; b = cd - s - 8; print('  signing block at', b, f'({b % 4096} past a page), {s + 8} long'); p = b + 8
+                  while p < cd - 24:
+                      l, i = struct.unpack('<QI', d[p:p+12]); print(f'    {i:08x} {l}'); p += 8 + l
+              else: print('  no signing block')
+              z = zipfile.ZipFile(f); last = 0
+              for i in z.infolist():
+                  if i.filename.startswith('META-INF') or i.filename in ('AndroidManifest.xml', 'resources.arsc', 'classes.dex', 'assets/msh.bin'): print(f'    {i.header_offset:9} {i.filename} {i.compress_type} {i.file_size} flags {i.flag_bits:x} extra {len(i.extra)} made {i.create_system}/{i.create_version} needs {i.extract_version}')
+              print('  a fault in', z.testzip())
+          PY
+          python3 /tmp/look.py *.apk
+          for f in *.apk; do echo "== $f"; jarsigner -verify "$f" 2>&1 | grep -v '^$' | head -6; "$T/apksigner" verify -v --print-certs --min-sdk-version 31 --max-sdk-version 31 "$f" 2>&1 | grep -i 'verif\|warn\|error\|digest\|DN' | head -12; done
+      - name: Android 12
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules > /dev/null; sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm
+          S=$(ls -d "$ANDROID_HOME"/cmdline-tools/*/bin | tail -1); I='system-images;android-31;google_apis;x86_64'
+          yes | "$S/sdkmanager" --install "$I" emulator platform-tools > /tmp/sdk.log 2>&1 || tail -5 /tmp/sdk.log
+          echo no | "$S/avdmanager" create avd -n t -k "$I" -d pixel_5 > /dev/null
+          nohup "$ANDROID_HOME/emulator/emulator" -avd t -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -memory 4096 -partition-size 8000 > /tmp/emu.log 2>&1 &
+          A="$ANDROID_HOME/platform-tools/adb"; timeout 400 "$A" wait-for-device; for i in $(seq 1 120); do [ "$("$A" shell getprop sys.boot_completed | tr -d '\r')" = 1 ] && break; sleep 3; done
+          "$A" shell getprop ro.build.fingerprint; "$A" shell getprop ro.product.cpu.abilist
+          cd p; for n in 136 137 140 141 146 147; do echo "== $n over $("$A" shell dumpsys package moe.n4tsu.ash.maleoon | grep -m1 versionCode | tr -d '\r')"; "$A" logcat -c; "$A" install -r "$n.apk" 2>&1 | tail -2; "$A" logcat -d | grep -i 'PackageParser\|ApkSignature\|INSTALL_\|collect certificates\|PackageManager.*maleoon' | head -5; done
+          echo '== as an installer on the phone does it: from a file there'; "$A" uninstall moe.n4tsu.ash.maleoon; for n in 141 146 147; do "$A" push "$n.apk" /data/local/tmp/ > /dev/null; "$A" shell pm install -r "/data/local/tmp/$n.apk"; done
