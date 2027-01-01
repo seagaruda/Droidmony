@@ -438,10 +438,13 @@ static bool instead(Wire&, AFlushMappedMemoryRanges& a, int64_t& r) { return len
 static bool instead(Wire&, AInvalidateMappedMemoryRanges& a, int64_t& r) { return lentRanges(false, a.device, a.memoryRangeCount, a.pMemoryRanges, r); }
 
 // ---- shaders ----
+#include "corners.h"
 // HUAWEI's compiler for Android turns a shader down that names one of the capabilities ...ArrayDynamicIndexing (28 to 31), although it can do what they stand for (found out by iDroid, github.com/tiann/iDroid, on a MatePad Pro)
 // What a shader names is kept, to be said if no pipeline comes of it: that is where a compiler shows what it does not know
 static std::mutex shaderLock;
-static std::unordered_map<VkShaderModule, std::string> shaders;
+struct Shader { std::string names; size_t print; std::vector<uint32_t> code; };
+static std::unordered_map<VkShaderModule, Shader> shaders;
+static size_t shadersKept; // words
 static std::string names(const VkShaderModuleCreateInfo& c) {
     std::string all = std::to_string(c.codeSize) + " bytes, capabilities";
     for (size_t i = 5; i + 1 < c.codeSize / 4 && c.pCode[i] == (2u << 16 | 17); i += 2) all += " " + std::to_string(c.pCode[i + 1]);
@@ -452,18 +455,22 @@ static void after(Wire&, ACreateShaderModule& a, int64_t r) {
     static std::atomic<unsigned> said;
     if (r) { if (said++ < 40) WARN("shader NOT taken (%lld): %s", (long long)r, names(*a.pCreateInfo).c_str()); return; }
     std::lock_guard guard(shaderLock);
-    shaders[*a.pShaderModule] = names(*a.pCreateInfo);
+    auto& c = *a.pCreateInfo;
+    const size_t n = c.codeSize / 4;
+    auto& s = shaders[*a.pShaderModule];
+    s.names = names(c); s.print = std::hash<std::string_view>{}({(const char*)c.pCode, c.codeSize});
+    if (shadersKept + n <= 4u << 20) { s.code.assign(c.pCode, c.pCode + n); shadersKept += n; }
 }
 static void before(Wire&, ADestroyShaderModule& a) {
     std::lock_guard guard(shaderLock);
-    shaders.erase(a.shaderModule);
+    if (auto it = shaders.find(a.shaderModule); it != shaders.end()) { shadersKept -= it->second.code.size(); shaders.erase(it); }
 }
 template<class Stage> static void unmade(const char* what, int64_t r, uint32_t n, const Stage* s) {
     static std::atomic<unsigned> said;
     if (said++ >= 40) return;
     std::lock_guard guard(shaderLock);
     WARN("%s pipeline NOT made (%lld)", what, (long long)r);
-    for (uint32_t i = 0; i < n; i++) if (auto it = shaders.find(s[i].module); it != shaders.end()) WARN("  stage %x: %s", s[i].stage, it->second.c_str());
+    for (uint32_t i = 0; i < n; i++) if (auto it = shaders.find(s[i].module); it != shaders.end()) WARN("  stage %x: %s", s[i].stage, it->second.names.c_str());
 }
 static void before(Wire&, ACreateShaderModule& a) {
     if (configOf(a.device).vendorID != huawei) return;
@@ -472,10 +479,127 @@ static void before(Wire&, ACreateShaderModule& a) {
     const size_t words = c->codeSize / 4;
     size_t to = 5, at = 5;
     for (; at + 1 < words && code[at] == (2u << 16 | 17); at += 2) if (code[at + 1] < 28 || code[at + 1] > 31) { code[to++] = code[at]; code[to++] = code[at + 1]; }
-    if (to == at) return;
-    memmove(code + to, code + at, (words - at) * 4);
-    c->codeSize = (to + words - at) * 4;
+    if (to != at) {
+        memmove(code + to, code + at, (words - at) * 4);
+        c->codeSize = (to + words - at) * 4;
+    }
+    static thread_local std::vector<uint32_t> better; // has to last until the driver has read it
+    better = corners::gathered(c->pCode, c->codeSize / 4);
+    if (better.empty()) return;
+    c->pCode = better.data(); c->codeSize = better.size() * 4;
+    static std::atomic<unsigned> said;
+    if (said++ < 3) sayIt(ANDROID_LOG_INFO, "the corners of a geometry or tessellation shader are gathered in a block");
 }
+
+#include "net.h"
+// What the compiler died of: the shaders of a pipeline with their constants
+static std::set<size_t> deadly; // under shaderLock
+template<class Stage> static size_t printOf(uint32_t n, const Stage* s) {
+    size_t all = n;
+    auto add = [&](size_t v) { all = (all ^ v) * 0x100000001b3; };
+    std::lock_guard guard(shaderLock);
+    for (uint32_t i = 0; i < n; i++) {
+        auto it = shaders.find(s[i].module);
+        if (it == shaders.end()) return 0;
+        add(s[i].stage); add(it->second.print);
+        if (auto* c = s[i].pSpecializationInfo) {
+            for (uint32_t k = 0; k < c->mapEntryCount; k++) { add(c->pMapEntries[k].constantID); add(c->pMapEntries[k].offset); }
+            add(std::hash<std::string_view>{}({(const char*)c->pData, c->dataSize}));
+        }
+    }
+    return all;
+}
+static bool known(size_t print) { std::lock_guard guard(shaderLock); return print && deadly.count(print); }
+template<class Stage> static void died(const char* what, int sig, size_t print, uint32_t n, const Stage* s) {
+    cache.leave();
+    const unsigned number = net::falls;
+    WARN("the phone's shader compiler ended with signal %d at a %s pipeline; it draws nothing now (%u)", sig, what, number);
+    std::lock_guard guard(shaderLock);
+    if (print) deadly.insert(print);
+    if (number > 4) return;
+    for (uint32_t i = 0; i < n; i++) if (auto it = shaders.find(s[i].module); it != shaders.end()) {
+        WARN("  stage %x: %s", s[i].stage, it->second.names.c_str());
+        net::write64(number, s[i].stage, it->second.code);
+    }
+}
+// One pipeline after the other, each with what it says or, if the compiler dies of that, with the same but for the shaders
+template<class Info, class Make, class Empty> static bool caught(const char* what, VkDevice d, uint32_t n, const Info* infos, VkPipeline* to, int64_t& r, Make&& make, Empty&& empty) {
+    if (configOf(d).vendorID != huawei) return false;
+    bool old = false;
+    if (net::falls) for (uint32_t i = 0; i < n; i++) old |= known(empty.print(infos[i]));
+    int sig = old ? 0 : net::over([&] { r = make(n, infos, to); });
+    if (!old && !sig) return true;
+    net::Clock clock; // what follows needs memory, too, whose lock the compiler may have held
+    int64_t all = VK_SUCCESS;
+    for (uint32_t i = 0; i < n; i++) {
+        Info c = infos[i];
+        c.flags &= ~VkPipelineCreateFlags(VK_PIPELINE_CREATE_DERIVATIVE_BIT); c.basePipelineHandle = VK_NULL_HANDLE; c.basePipelineIndex = -1;
+        if (auto* f = lent::find<VkPipelineCreationFeedbackCreateInfo>(c.pNext, VK_STRUCTURE_TYPE_PIPELINE_CREATION_FEEDBACK_CREATE_INFO)) f->pipelineStageCreationFeedbackCount = 0;
+        to[i] = VK_NULL_HANDLE;
+        const size_t print = empty.print(c);
+        if (!known(print)) {
+            if (n > 1 || old) sig = net::over([&] { r = make(1, &c, &to[i]); });
+            if (!sig) { if (r && !all) all = r; continue; }
+            empty.died(sig, print, c);
+        }
+        to[i] = VK_NULL_HANDLE;
+        if (!empty.take(c) || net::over([&] { r = make(1, &c, &to[i]); }) || r) { to[i] = VK_NULL_HANDLE; all = VK_ERROR_UNKNOWN; WARN("nor is there an empty %s pipeline (%lld)", what, (long long)r); }
+        empty.done();
+    }
+    r = all;
+    return true;
+}
+static bool instead(Wire&, ACreateShaderModule& a, int64_t& r) {
+    if (configOf(a.device).vendorID != huawei) return false;
+    const int sig = net::over([&] { r = vkCreateShaderModule(a.device, a.pCreateInfo, nullptr, a.pShaderModule); });
+    if (!sig) return true;
+    net::Clock clock;
+    const unsigned number = net::falls;
+    WARN("the phone's shader compiler ended with signal %d at a shader by itself (%u): %s", sig, number, names(*a.pCreateInfo).c_str());
+    if (number <= 4) net::write64(number, 0, {a.pCreateInfo->pCode, a.pCreateInfo->pCode + a.pCreateInfo->codeSize / 4});
+    *a.pShaderModule = VK_NULL_HANDLE;
+    r = VK_ERROR_UNKNOWN;
+    return true;
+}
+static bool instead(Wire&, ACreateGraphicsPipelines& a, int64_t& r) {
+    struct Empty {
+        VkDevice d; VkPipelineShaderStageCreateInfo s[2]{}; VkPipelineInputAssemblyStateCreateInfo form{};
+        size_t print(const VkGraphicsPipelineCreateInfo& c) { return printOf(c.stageCount, c.pStages); }
+        void died(int sig, size_t print, const VkGraphicsPipelineCreateInfo& c) { ::died("graphics", sig, print, c.stageCount, c.pStages); }
+        bool take(VkGraphicsPipelineCreateInfo& c) {
+            uint32_t n = 1;
+            for (uint32_t i = 0; i < c.stageCount; i++) if (c.pStages[i].stage == VK_SHADER_STAGE_FRAGMENT_BIT) n = 2;
+            s[0] = {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0, VK_SHADER_STAGE_VERTEX_BIT, net::module(d, net::outside), "main"};
+            s[1] = {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0, VK_SHADER_STAGE_FRAGMENT_BIT, n > 1 ? net::module(d, net::nothing) : VK_NULL_HANDLE, "main"};
+            form = c.pInputAssemblyState ? *c.pInputAssemblyState : VkPipelineInputAssemblyStateCreateInfo{VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO};
+            if (form.topology == VK_PRIMITIVE_TOPOLOGY_PATCH_LIST) form.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
+            c.pStages = s; c.stageCount = n; c.pInputAssemblyState = &form; c.pTessellationState = nullptr;
+            return s[0].module && (n == 1 || s[1].module);
+        }
+        void done() { for (auto& x : s) if (x.module) { vkDestroyShaderModule(d, x.module, nullptr); x.module = VK_NULL_HANDLE; } }
+    };
+    return caught("graphics", a.device, a.createInfoCount, a.pCreateInfos, a.pPipelines, r,
+                  [&](uint32_t n, auto* c, VkPipeline* p) { return vkCreateGraphicsPipelines(a.device, net::falls ? VK_NULL_HANDLE : a.pipelineCache, n, c, nullptr, p); }, Empty{a.device});
+}
+static bool instead(Wire&, ACreateComputePipelines& a, int64_t& r) {
+    struct Empty {
+        VkDevice d; VkShaderModule m{};
+        size_t print(const VkComputePipelineCreateInfo& c) { return printOf(1, &c.stage); }
+        void died(int sig, size_t print, const VkComputePipelineCreateInfo& c) { ::died("compute", sig, print, 1, &c.stage); }
+        bool take(VkComputePipelineCreateInfo& c) {
+            m = net::module(d, net::idle);
+            c.stage = {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0, VK_SHADER_STAGE_COMPUTE_BIT, m, "main"};
+            return m;
+        }
+        void done() { if (m) vkDestroyShaderModule(d, m, nullptr); m = VK_NULL_HANDLE; }
+    };
+    return caught("compute", a.device, a.createInfoCount, a.pCreateInfos, a.pPipelines, r,
+                  [&](uint32_t n, auto* c, VkPipeline* p) { return vkCreateComputePipelines(a.device, net::falls ? VK_NULL_HANDLE : a.pipelineCache, n, c, nullptr, p); }, Empty{a.device});
+}
+// Afterwards the driver's caches are left alone
+static bool instead(Wire&, AGetPipelineCacheData& a, int64_t& r) { if (!net::falls) return false; *a.pDataSize = 0; r = VK_SUCCESS; return true; }
+static bool instead(Wire&, AMergePipelineCaches&, int64_t& r) { if (!net::falls) return false; r = VK_SUCCESS; return true; }
+static bool instead(Wire&, ADestroyPipelineCache&, int64_t& r) { if (!net::falls) return false; r = 0; return true; }
 
 // ---- commands ----
 // Transform feedback's stage and accesses mean nothing to a driver without it. Where zink stands in for it, the vertex shader is what writes (drivers/mesa/mesa.patch)

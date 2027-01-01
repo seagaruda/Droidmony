@@ -7,6 +7,7 @@
 #include <unistd.h>
 #include <pthread.h>
 #include <errno.h>
+#include <atomic>
 #include <cstdio>
 #include <cstring>
 #include <mutex>
@@ -23,6 +24,7 @@ struct CompositorCache {
     VkPhysicalDeviceProperties gpu{};
     std::vector<VkPipelineCache> tracked;
     bool dirty = false, started = false;
+    std::atomic<bool> over{false}; // the driver may hold its locks for ever (net.h)
     unsigned restored = 0;
     uint32_t previousSize = 0, previousSum = 0;
 
@@ -84,7 +86,7 @@ struct CompositorCache {
         uint32_t driver;
         {
             std::lock_guard g(mutex);
-            if (!dirty || !device) return;
+            if (!dirty || !device || over) return;
             if (vkMergePipelineCaches(device, archive, tracked.size(), tracked.data())) return;
             size_t n = 0;
             if (vkGetPipelineCacheData(device, archive, &n, nullptr) || !n || n > limit) return;
@@ -141,6 +143,7 @@ struct CompositorCache {
             tracked[j] = tracked.back(); tracked.pop_back(); break;
         }
     }
+    void leave() { over = true; dir = -1; }
     void use(VkDevice d, VkPipelineCache& c) {
         if (dir < 0 || c) return;
         std::lock_guard g(mutex);
