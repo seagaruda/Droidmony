@@ -2,7 +2,7 @@
 #pragma once
 typedef __UINT64_TYPE__ u64; typedef __INT64_TYPE__ i64_; typedef __UINT32_TYPE__ u32; typedef __UINT8_TYPE__ u8;
 #define MSHDISP "/dev/unix/socket/mshdisp"
-enum { D_ALLOC=1, D_FREE, D_DISPLAY, D_SHOW, D_HELLO, D_VSYNC, D_DONE, D_AUDIO, D_VIDEO, D_POWER, D_CAMERA, D_MIC, D_PLAIN, D_VIBRATOR, D_LIGHT, D_SENSOR, D_WIFI, D_GPS, D_FAILED, D_VULKAN, D_PENDING };  // D_CAMERA: CMsg (cam.h); D_VIBRATOR: VibMsg (vib.h); D_SENSOR: SenCmd/SenEv (sen.h); D_WIFI: WifiCmd (wifi.h); D_GPS: GpsCmd/GpsFix (gps.h); D_VULKAN: Android Vulkan bridge
+enum { D_ALLOC=1, D_FREE, D_DISPLAY, D_SHOW, D_HELLO, D_VSYNC, D_DONE, D_AUDIO, D_VIDEO, D_POWER, D_CAMERA, D_MIC, D_PLAIN, D_VIBRATOR, D_LIGHT, D_SENSOR, D_WIFI, D_GPS, D_FAILED, D_VULKAN, D_PENDING, D_LENT, D_HOLD };  // D_CAMERA: CMsg (cam.h); D_VIBRATOR: VibMsg (vib.h); D_SENSOR: SenCmd/SenEv (sen.h); D_WIFI: WifiCmd (wifi.h); D_GPS: GpsCmd/GpsFix (gps.h); D_VULKAN: Android Vulkan bridge
 // D_POWER n: 0 HarmonyOS' screen is on, else off; D_LIGHT n: how bright HarmonyOS wants the panel; w: which screen
 // D_ALLOC w, h, fmt, usage: a buffer that Android can show. n: 0: with rows of `stride` bytes, room for `size` and D_META behind it, or none; 1: as Android's allocator likes it, the answer has its stride and size
 // D_DISPLAY n: which screen this connection is for, 0 the only one or the inner one of a phone that folds, 1 its outer one; fmt=1 waits for acknowledgements, fmt=2 requests a release sync_file via D_PENDING.
@@ -12,6 +12,8 @@ struct DTimeline {
     bool (*release)(DTimeline*, u64, bool);
     void (*detach)(DTimeline*);
 };
+// D_LENT: does the GPU's driver take nothing but buffers of Android's, which the app has to lend it (drivers/vkbridge/lent.h)? -> n: 1 or 0, stride: the rows of its linear images are multiples of so many bytes, size: the second plane of one begins at a multiple of so many.
+// If so, the app makes all buffers and counts who holds them. D_HOLD seq: the program that says so holds that buffer (its number as in D_FREE), until its D_FREE or its end. D_PLAIN n: 1: this memory is to be lent, too
 // D_PLAIN size: memory of so many bytes for a picture that is never shown -> its file. Asked for where the phone has no /dev/dma_heap (kernels before 5.10, which had ION); it lives as long as its files.
 enum { D_MAXL=12, D_META=8192 };
 struct DLayer { u64 ino; int dst[4],crop[4]; float alpha; u32 fmt,flags,color; int fence; float over; };  // flags 1: plain colour, 2: opaque, 4 and 8: quarter turns clockwise, 0 to 3; fence: index of its file or -1; over: how much brighter than an ordinary white the picture's own white is (HDR), 0 or 1: not at all
@@ -28,6 +30,8 @@ static inline u32 d_pixel_row(u32 bytes,u32 bpp){ u32 a=bpp==8?256:128; return (
 static inline u32 d_tight(u32 bytes,u32 bpp){ u32 a=bpp==8?128:64; return (bytes+a-1)&~(a-1); }
 static inline bool d_plain(u64 usage){ return !(usage&1u<<10)&&((usage&3)==3||((usage&1)&&(usage&1u<<8)&&!(usage&1u<<6))); }
 static inline u32 d_android(u32 f){ switch(f){ case 3:return 4; case 11:return 2; case 12:return 1; case 34:return 0x2b; case 39:return 0x16; } return 0; } // HarmonyOS' pixel format -> Android's, 0: the app does not allocate it
+// Where the GPU can be given Android's buffers only (the Maleoon behind the bridge), the pictures that are never shown have to be such, too. With blue first (19, 20) they lie in one that has red first: the bridge looks at it in the right order
+static inline u32 d_store(u32 f){ return f==19||f==20?1:d_android(f); }
 static inline bool d_screen(u32 fmt,u64 usage){ return d_android(fmt)&&!d_plain(usage)&&(usage&(1u<<6|1u<<10|1u<<8)); } // may be shown: memory for the screen, for composition or drawn by the GPU
 // sound: D_AUDIO w: Hz, h: channels, fmt: AAudio's format, stride: bytes per frame, n: frames per write -> the ring's file, size: its length. Samples start at 4096; counters are in frames and run over
 // D_MIC: like D_AUDIO the other way round, Android writes (wr) and HarmonyOS' driver reads (rd); tick changes when there is more

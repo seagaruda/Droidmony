@@ -23,6 +23,10 @@ struct DisplayTimeline {
         VkPhysicalDevice gpu{};
         uint32_t n = 1;
         if (vkEnumeratePhysicalDevices(instance, &n, &gpu) < 0 || !n) return false;
+        // Not on HUAWEI's: whether its driver gives a file for work that waits for a later signal is not known, and one that waits itself would stop the screen
+        VkPhysicalDeviceProperties whose{};
+        vkGetPhysicalDeviceProperties(gpu, &whose);
+        if (whose.vendorID == 0x19e5) return false;
         VkPhysicalDeviceExternalFenceInfo fi{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTERNAL_FENCE_INFO};
         fi.handleType = VK_EXTERNAL_FENCE_HANDLE_TYPE_SYNC_FD_BIT;
         VkExternalFenceProperties props{VK_STRUCTURE_TYPE_EXTERNAL_FENCE_PROPERTIES};

@@ -30,6 +30,9 @@ void*operator new(size_t n){ return calloc(1,n); } void operator delete(void*p)n
 struct NB { u32 id; u64 off,size; u32 w,h,stride,fmt; u64 usage; }; // off: the inode, which names a dma-buf in every process
 struct PL { NB nb; int dst[4],crop[4]; u32 alpha,blend,flags,color; };
 struct BufferHandle { int fd,width,stride,height,size,format; u64 usage; void*virAddr; u64 phyAddr; u32 reserveFds,reserveInts; int reserve[]; };
+// What goes along with a buffer behind the bridge (gralloc.cc): [0] the file with its metadata, [1] this number, [2] where the colours of a video picture begin if that is not right behind an even number of rows
+enum { BESIDE=0x4d534831 }; static inline bool beside(const BufferHandle&h){ return h.reserveFds==1&&h.reserveInts==2&&h.reserve[1]==BESIDE; }
+static inline u64 uv_at(const BufferHandle&h){ return beside(h)&&h.reserve[2]?(u64)h.reserve[2]:(u64)h.stride*(u32)((h.height+1)&~1); }
 // KGSL SYNCSOURCE_CREATE, CREATE_FENCE and SIGNAL_FENCE use these layouts.
 struct SyncSource { u32 id,pad[3]; };
 struct SourceFence { u32 id; int fd; u32 pad[4]; };
@@ -143,10 +146,13 @@ static int heap_alloc(u64 n){
   HeapAlloc a={n,0,O_RDWR|O_CLOEXEC,0};
   return ioctl(fd,_IOWR('H',0,HeapAlloc),&a)?-1:(int)a.fd;
 }
-static int ask_alloc(DMsg&m){ if(!up())return -1; int fd=-1; static Lock l; l.lock(); bool ok=d_send(X.s,m,D_HEAD,nullptr,0)&&d_recv(X.s,m,&fd)&&fd>=0; l.unlock(); return ok?fd:-1; }
-static int plain_alloc(u64 n){ int fd=heap_alloc(n); if(fd>=0)return fd; DMsg m; memset(&m,0,D_HEAD); m.type=D_PLAIN; m.size=(n+4095)&~4095ull; return ask_alloc(m); }
+static bool ask(DMsg&m,int*fd){ if(!up())return false; static Lock l; l.lock(); bool ok=d_send(X.s,m,D_HEAD,nullptr,0)&&d_recv(X.s,m,fd); l.unlock(); return ok; }
+static int ask_alloc(DMsg&m){ int fd=-1; return ask(m,&fd)?fd:-1; }
+static int app_plain(u64 n,bool lent){ DMsg m; memset(&m,0,D_HEAD); m.type=D_PLAIN; m.n=lent; m.size=(n+4095)&~4095ull; return ask_alloc(m); }
+static int plain_alloc(u64 n){ int fd=heap_alloc(n); return fd>=0?fd:app_plain(n,false); }
 static int screen_alloc(u32 w,u32 h,u32 fmt,u64 usage,u32 stride,u64 size){ if(!d_screen(fmt,usage))return -1; DMsg m; memset(&m,0,D_HEAD); m.type=D_ALLOC; m.w=(int)w; m.h=(int)h; m.fmt=fmt; m.usage=usage; m.stride=stride; m.size=size; return ask_alloc(m); }
 // The same as Android's allocator likes it, which the answer tells (behind the bridge, vkbridge/)
 static int app_alloc(u32 w,u32 h,u32 fmt,u64 usage,u32&stride,u64&size){ DMsg m; memset(&m,0,D_HEAD); m.type=D_ALLOC; m.n=1; m.w=(int)w; m.h=(int)h; m.fmt=fmt; m.usage=usage; int fd=ask_alloc(m); if(fd>=0){ stride=m.stride; size=m.size; } return fd; }
-static void screen_free(int fd,u32 fmt,u64 usage){ struct stat st; if(X.s<0||!d_screen(fmt,usage)||fstat(fd,&st))return; DMsg m; memset(&m,0,D_HEAD); m.type=D_FREE; m.seq=(u64)st.st_ino; d_send(X.s,m,D_HEAD,nullptr,0); }
+static void app_told(u32 type,int fd){ struct stat st; if(X.s<0||fstat(fd,&st))return; DMsg m; memset(&m,0,D_HEAD); m.type=type; m.seq=(u64)st.st_ino; d_send(X.s,m,D_HEAD,nullptr,0); } // D_FREE, D_HOLD
+static void screen_free(int fd,u32 fmt,u64 usage){ if(d_screen(fmt,usage))app_told(D_FREE,fd); }
 struct BufSync { u64 flags; }; static void cpu_sync(int fd,bool end){ BufSync s={3ull|(end?4:0)}; ioctl(fd,_IOW('b',0,BufSync),&s); }

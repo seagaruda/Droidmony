@@ -1,7 +1,7 @@
 // Runs as an ordinary Android child with its own Vulkan loader. The peer
 // sends typed IDs. It never supplies native handles, addresses or callbacks.
+#define VK_USE_PLATFORM_ANDROID_KHR
 #include "wire.h"
-#include <android/log.h>
 #include <algorithm>
 #include <atomic>
 #include <memory>
@@ -16,9 +16,9 @@
 #include <sys/prctl.h>
 #include <sys/resource.h>
 
-#define LOG(...) __android_log_print(ANDROID_LOG_INFO, "AndroidVk", __VA_ARGS__)
-#define WARN(...) __android_log_print(ANDROID_LOG_WARN, "AndroidVk", __VA_ARGS__)
+#include "say.h"
 #include "cache.h"
+#include "lent.h"
 #include "handles.h"
 static CompositorCache cache;
 static bool extension(const char*, bool);
@@ -60,7 +60,7 @@ static bool hasDmaHeap() {
     return ok == 1;
 }
 
-enum class DirectMode : uint8_t { None, HostPtr, DmaBuf };
+enum class DirectMode : uint8_t { None, HostPtr, DmaBuf, Lent }; // Lent: buffers of Android's (lent.h)
 struct MemConfig {
     uint32_t vendorID = 0;
     uint32_t nativeCount = 0;
@@ -73,13 +73,25 @@ struct MemConfig {
     DirectMode directMode = DirectMode::None;
     bool cachedIsDeviceLocal = false;
     bool cachedIsCoherent = false;
+    bool lent = false;            // the driver takes Android's buffers, but no dma-bufs
+    uint32_t visibleMask = 0;
+    lent::Shared shared;
+    bool passes = false;          // the driver knows render passes only (passes.h)
+    bool feedback = true;         // and transform feedback
+    bool old = false;             // it is of Vulkan 1.2 or before, and may not be asked about later formats
+    bool hdrAstc = false;
+    bool apart = false;           // the planes of a linear video picture may be bound one by one
+    PFN_vkGetAndroidHardwareBufferPropertiesANDROID describe = nullptr; // of a device
 };
+constexpr uint32_t huawei = 0x19e5;
 
 static std::mutex configLock;
 static std::unordered_map<VkPhysicalDevice, MemConfig> physConfigs;
 static std::unordered_map<VkDevice, MemConfig> devConfigs;
 
 static MemConfig probePhysical(VkPhysicalDevice pd) {
+    static std::mutex once;
+    std::lock_guard first(once);
     {
         std::lock_guard g(configLock);
         auto it = physConfigs.find(pd);
@@ -92,6 +104,7 @@ static MemConfig probePhysical(VkPhysicalDevice pd) {
     for (uint32_t i = 0; i < mp.memoryTypeCount; i++) {
         auto f = mp.memoryTypes[i].propertyFlags;
         if (f & VK_MEMORY_PROPERTY_HOST_COHERENT_BIT) cfg.coherentMask |= 1u << i;
+        if (f & VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT) cfg.visibleMask |= 1u << i;
         bool hv = (f & VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT) != 0;
         bool dl = (f & VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT) != 0;
         if (hv && (f & VK_MEMORY_PROPERTY_HOST_CACHED_BIT)) {
@@ -119,7 +132,12 @@ static MemConfig probePhysical(VkPhysicalDevice pd) {
         return false;
     };
 
-    if (cfg.nativeCached != UINT32_MAX && cfg.cachedIsDeviceLocal && cfg.nativeCount + 2 <= VK_MAX_MEMORY_TYPES) {
+    cfg.lent = lent::door.socket >= 0 && hasExt(lent::needed[0]) && !hasExt(VK_EXT_EXTERNAL_MEMORY_DMA_BUF_EXTENSION_NAME);
+    if (cfg.lent && !hasExt(VK_EXT_EXTERNAL_MEMORY_HOST_EXTENSION_NAME) && cfg.nativeCount + 2 <= VK_MAX_MEMORY_TYPES && (cfg.shared = lent::probe(pd)).good()) {
+        cfg.directMode = DirectMode::Lent;
+        cfg.directCached = cfg.nativeCount;
+        cfg.directCoherent = cfg.nativeCount + 1;
+    } else if (cfg.nativeCached != UINT32_MAX && cfg.cachedIsDeviceLocal && cfg.nativeCount + 2 <= VK_MAX_MEMORY_TYPES) {
         bool hostExt = hasExt(VK_EXT_EXTERNAL_MEMORY_HOST_EXTENSION_NAME);
         if (hostExt) {
             VkPhysicalDeviceExternalMemoryHostPropertiesEXT hp{
@@ -145,12 +163,45 @@ static MemConfig probePhysical(VkPhysicalDevice pd) {
     VkPhysicalDeviceProperties props{};
     vkGetPhysicalDeviceProperties(pd, &props);
     cfg.vendorID = props.vendorID;
+    cfg.passes = props.apiVersion < VK_API_VERSION_1_3 && !hasExt(VK_KHR_DYNAMIC_RENDERING_EXTENSION_NAME) && (props.apiVersion >= VK_API_VERSION_1_2 || hasExt(VK_KHR_CREATE_RENDERPASS_2_EXTENSION_NAME));
+    cfg.feedback = hasExt(VK_EXT_TRANSFORM_FEEDBACK_EXTENSION_NAME);
+    cfg.old = props.apiVersion < VK_API_VERSION_1_3;
+    if (cfg.lent) {
+        VkFormatProperties video{};
+        vkGetPhysicalDeviceFormatProperties(pd, VK_FORMAT_G8_B8R8_2PLANE_420_UNORM, &video);
+        cfg.apart = video.linearTilingFeatures & VK_FORMAT_FEATURE_DISJOINT_BIT;
+    }
+    cfg.hdrAstc = hasExt(VK_EXT_TEXTURE_COMPRESSION_ASTC_HDR_EXTENSION_NAME);
     if (props.limits.nonCoherentAtomSize > 0) cfg.atomSize = props.limits.nonCoherentAtomSize;
-    LOG("GPU %s (vendor=0x%x driver=0x%x) api=%u.%u.%u memTypes=%u cached=%u(coh=%d) coherent=%u direct=%d atom=%llu",
+    LOG("GPU %s (vendor=0x%x driver=0x%x) api=%u.%u.%u memTypes=%u cached=%u(coh=%d) coherent=%u direct=%d lent=%d passes=%d atom=%llu",
         props.deviceName, props.vendorID, props.driverVersion,
         VK_VERSION_MAJOR(props.apiVersion), VK_VERSION_MINOR(props.apiVersion),
         VK_VERSION_PATCH(props.apiVersion), cfg.nativeCount, cfg.nativeCached, int(cfg.cachedIsCoherent),
-        cfg.nativeCoherent, int(cfg.directMode), (unsigned long long)cfg.atomSize);
+        cfg.nativeCoherent, int(cfg.directMode), int(cfg.lent), int(cfg.passes), (unsigned long long)cfg.atomSize);
+    if (cfg.lent) {
+        auto& l = props.limits;
+        LOG("limits: sets %u, push constants %u, image %u, allocations %u, input attachments %u, samples %x", l.maxBoundDescriptorSets, l.maxPushConstantsSize, l.maxImageDimension2D, l.maxMemoryAllocationCount, l.maxPerStageDescriptorInputAttachments, l.framebufferColorSampleCounts);
+        for (uint32_t i = 0; i < mp.memoryTypeCount; i++) LOG("memory type %u: flags %x, heap %u of %llu MB", i, mp.memoryTypes[i].propertyFlags, mp.memoryTypes[i].heapIndex, (unsigned long long)(mp.memoryHeaps[mp.memoryTypes[i].heapIndex].size >> 20));
+        // A bit for each, in the order Vulkan's headers have them
+        auto bits = [](const VkBool32* first, const VkBool32* last) { unsigned long long v = 0; for (auto* p = first; p <= last; p++) if (*p) v |= 1ull << (p - first); return v; };
+        VkPhysicalDeviceVulkan12Features f12{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES};
+        VkPhysicalDeviceVulkan11Features f11{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_1_FEATURES, &f12};
+        VkPhysicalDeviceFeatures2 f10{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2, props.apiVersion >= VK_API_VERSION_1_2 ? &f11 : nullptr};
+        vkGetPhysicalDeviceFeatures2(pd, &f10);
+        LOG("features: %llx, 1.1: %llx, 1.2: %llx", bits(&f10.features.robustBufferAccess, &f10.features.inheritedQueries), bits(&f11.storageBuffer16BitAccess, &f11.shaderDrawParameters), bits(&f12.samplerMirrorClampToEdge, &f12.subgroupBroadcastDynamicId));
+        std::string forms;
+        for (auto f : {VK_FORMAT_R8G8B8A8_UNORM, VK_FORMAT_B8G8R8A8_UNORM, VK_FORMAT_R5G6B5_UNORM_PACK16, VK_FORMAT_A2B10G10R10_UNORM_PACK32, VK_FORMAT_R16G16B16A16_SFLOAT, VK_FORMAT_R8_UNORM, VK_FORMAT_R8G8_UNORM, VK_FORMAT_D24_UNORM_S8_UINT, VK_FORMAT_D32_SFLOAT_S8_UINT, VK_FORMAT_G8_B8R8_2PLANE_420_UNORM, VK_FORMAT_G10X6_B10X6R10X6_2PLANE_420_UNORM_3PACK16}) {
+            VkFormatProperties p{};
+            vkGetPhysicalDeviceFormatProperties(pd, f, &p);
+            char one[64];
+            snprintf(one, sizeof one, " %d %x/%x", int(f), p.optimalTilingFeatures, p.linearTilingFeatures);
+            forms += one;
+        }
+        LOG("formats, optimal/linear:%s", forms.c_str());
+        std::string all;
+        for (auto& e : exts) all += std::string(" ") + (e.extensionName + (strncmp(e.extensionName, "VK_", 3) ? 0 : 3));
+        for (size_t at = 0; at < all.size(); at += 600) LOG("extensions:%s", all.substr(at, 600).c_str());
+    }
 
     std::lock_guard g(configLock);
     physConfigs[pd] = cfg;
@@ -179,6 +230,15 @@ struct Pages {
     int fd = -1;
     uint64_t size = 0;
     void* cpu = MAP_FAILED;
+    AHardwareBuffer* buffer = nullptr;
+    bool makeShared(uint64_t n, uint64_t use, bool seen) { // seen: this program has to look after its caches (lent::help)
+        buffer = lent::bytes(n, use);
+        int file = lent::memoryOf(buffer, n);
+        fd = file < 0 ? -1 : fcntl(file, F_DUPFD_CLOEXEC, 3);
+        size = n;
+        if (seen && fd >= 0) cpu = mmap(nullptr, n, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+        return fd >= 0 && (!seen || cpu != MAP_FAILED);
+    }
     bool makeMemfd(uint64_t n) {
         if (!n || n > (2ull << 30)) return false;
         size = n;
@@ -196,6 +256,7 @@ struct Pages {
     ~Pages() {
         if (cpu != MAP_FAILED) munmap(cpu, size);
         if (fd >= 0) close(fd);
+        if (buffer) AHardwareBuffer_release(buffer);
     }
 };
 
@@ -209,6 +270,7 @@ struct Allocation {
     bool isDirectCoherent = false;
     bool isNativeCoherent = false;
     bool backingCoherent = false;
+    bool isLent = false; // a buffer of Android's: this program does not map it, `gpu` only says that the other side has
     void* gpu = nullptr;
     std::unique_ptr<Pages> pages;
     bool direct() const { return isDirect; }
@@ -263,13 +325,23 @@ struct Wire : Cursor {
     VkImportMemoryHostPointerInfoEXT importedHost{};
     VkImportMemoryFdInfoKHR importedFd{};
     int pendingImportFd = -1;
+    bool wantsLent = false; // the image that is being made is for a buffer of the app's
+    struct { uint32_t planes; VkSubresourceLayout at[2]; } laid{}; // and that buffer lies like this, if HarmonyOS' side said so
+    MemConfig config; // of configured
+    VkDevice configured = nullptr;
+    uint64_t configuredAt = 0;
+    const MemConfig& about() { // the same as configOf(device), for commands
+        auto now = dispatchGeneration.load(std::memory_order_acquire);
+        if (configured != device || configuredAt != now) { config = configOf(device); configured = device; configuredAt = now; }
+        return config;
+    }
     Allocation created;
     uint64_t packets = 0, calls = 0, submits = 0;
     void begin(unsigned cmd) {
         op = cmd;
         instance = nullptr; device = nullptr; physical = nullptr; parent = 0;
         outputs.clear(); pointers.clear(); handles.clear(); removed.clear(); enabled.clear();
-        consumeMask = 0; outFile = nullptr; depth = 0; pendingImportFd = -1;
+        consumeMask = 0; outFile = nullptr; depth = 0; pendingImportFd = -1; wantsLent = false;
         ++calls;
     }
     void* block(void* field, size_t count, size_t stride, bool output) {
@@ -387,6 +459,14 @@ struct Wire : Cursor {
             if (dst) dst[returned] = prop;
             ++returned;
         }
+        std::vector<const char*> ours; // what this program does for the driver
+        if (gpu && probePhysical(gpu).lent) ours.assign(std::begin(lent::promised), std::end(lent::promised));
+        if (gpu && probePhysical(gpu).passes) ours.push_back(VK_KHR_DYNAMIC_RENDERING_EXTENSION_NAME);
+        for (auto* name : ours) {
+            if (dst && returned >= *n) return VK_INCOMPLETE;
+            if (dst) { dst[returned] = {}; strcpy(dst[returned].extensionName, name); dst[returned].specVersion = 1; }
+            ++returned;
+        }
         *n = returned;
         return VK_SUCCESS;
     }
@@ -396,7 +476,11 @@ struct Wire : Cursor {
             if (outFile && *outFile >= 0 && !reply.put(*outFile)) { close(*outFile); ok = false; }
         }
         if (r != VK_SUCCESS && r != VK_INCOMPLETE && r != VK_PIPELINE_COMPILE_REQUIRED) {
-            if (r < 0 && r != -11) WARN("%s returned %lld", opNames[op], (long long)r);
+            if (r < 0 && r != -11) { // some come with every picture
+                static std::atomic<unsigned> often[512];
+                const unsigned n = ++often[op & 511];
+                if (n <= 12) WARN("%s returned %lld", opNames[op], (long long)r); else if (!(n & (n - 1))) WARN("%s returned %lld (%u times by now)", opNames[op], (long long)r, n);
+            }
             return;
         }
         if (!handles.empty() || !removed.empty()) {
@@ -426,15 +510,18 @@ struct Wire : Cursor {
         if (f < 0) return VK_ERROR_TOO_MANY_OBJECTS;
         void* p = nullptr;
         // Map the whole direct allocation on the host so atom-aligned flush/invalidate ranges stay inside the mapped span.
-        auto r = a.direct() ? vkMapMemory(d, mem, 0, VK_WHOLE_SIZE, flags, &p)
+        auto r = a.isLent ? VK_SUCCESS : a.direct() ? vkMapMemory(d, mem, 0, VK_WHOLE_SIZE, flags, &p)
                             : vkMapMemory(d, mem, off, size, flags, &p);
+        if (a.isLent) p = a.pages.get();
         if (r || !reply.put(f)) {
             close(f);
-            if (!r) vkUnmapMemory(d, mem);
+            if (!r && !a.isLent) vkUnmapMemory(d, mem);
             return r ? r : VK_ERROR_MEMORY_MAP_FAILED;
         }
         a.offset = off; a.length = size; a.gpu = p;
-        if (a.isDirectCoherent) {
+        if (a.isLent) {
+            if (!a.backingCoherent) lent::help(a.pages->fd, a.pages->cpu, a.offset, a.length, true);
+        } else if (a.isDirectCoherent) {
             if (!a.backingCoherent) {
                 auto range = a.alignedRange(mem);
                 vkInvalidateMappedMemoryRanges(d, 1, &range);
@@ -450,7 +537,9 @@ struct Wire : Cursor {
         auto it = allocations.find(mem);
         if (it == allocations.end()) return;
         auto& a = it->second;
-        if (a.isDirectCoherent && a.gpu) {
+        if (a.isLent) {
+            if (a.gpu && !a.backingCoherent) lent::help(a.pages->fd, a.pages->cpu, a.offset, a.length, false);
+        } else if (a.isDirectCoherent && a.gpu) {
             if (!a.backingCoherent) {
                 auto range = a.alignedRange(mem);
                 vkFlushMappedMemoryRanges(a.device, 1, &range);
@@ -476,6 +565,7 @@ struct Wire : Cursor {
             if (device != a.device || !a.gpu || !a.automatic()) continue;
             if (a.direct()) {
                 if (a.backingCoherent) continue;
+                if (a.isLent) { lent::help(a.pages->fd, a.pages->cpu, a.offset, a.length, !upload); continue; }
                 batch[nb++] = a.alignedRange(mem);
                 if (nb == 64) {
                     if (upload) vkFlushMappedMemoryRanges(device, nb, batch);
@@ -502,12 +592,34 @@ template<class T> static bool decode(Wire& w, T& args) {
 
 template<class T> static void before(Wire&, T&) {}
 template<class T> static void after(Wire&, T&, int64_t) {}
+// Answers a call without the driver, where it returns true
+template<class T> static bool instead(Wire&, T&, int64_t&) { return false; }
 static void clamp(VkPhysicalDeviceProperties& p) {
     p.apiVersion = std::min(p.apiVersion, (uint32_t)VK_API_VERSION_1_3);
 }
-static void after(Wire&, AGetPhysicalDeviceProperties& a, int64_t) { clamp(*a.pProperties); }
-static void after(Wire&, AGetPhysicalDeviceProperties2& a, int64_t) { clamp(a.pProperties->properties); }
+// HarmonyOS is made for HUAWEI's GPU with HUAWEI's own driver for HarmonyOS, and may count on what only that one has. It is not told whose GPU this is, but one that it has been seen to work with over the bridge.
+static constexpr uint32_t told(uint32_t vendor) { return vendor == huawei ? 0x1010 : vendor; }
+static void mask(VkPhysicalDeviceProperties& p) {
+    if (p.vendorID != huawei) return;
+    p.vendorID = told(huawei);
+    char number[16]{};
+    unsigned n = 0;
+    for (const char* c = p.deviceName; *c && n < 15; c++) if (*c >= '0' && *c <= '9') number[n++] = *c;
+    snprintf(p.deviceName, sizeof p.deviceName, "Android GPU %s", number);
+}
+static void after(Wire&, AGetPhysicalDeviceProperties& a, int64_t) { clamp(*a.pProperties); mask(*a.pProperties); }
+static void after(Wire&, AGetPhysicalDeviceProperties2& a, int64_t) { clamp(a.pProperties->properties); mask(a.pProperties->properties); }
+// A pipeline cache begins with the vendor's number, by which programs know whether it is still theirs
+static void vendorOf(const void* cache, size_t n, uint32_t from, uint32_t to) {
+    uint32_t v;
+    if (!cache || n < 16) return;
+    memcpy(&v, (const uint8_t*)cache + 8, 4);
+    if (v == from) memcpy((uint8_t*)cache + 8, &to, 4);
+}
+static void after(Wire&, AGetPipelineCacheData& a, int64_t r) { if (r >= 0 && a.pDataSize) vendorOf(a.pData, *a.pDataSize, huawei, told(huawei)); }
 static void after(Wire&, AGetPhysicalDeviceFeatures2& a, int64_t) {
+    if (a.pFeatures && probePhysical(a.physicalDevice).passes)
+        if (auto* d = lent::find<VkPhysicalDeviceDynamicRenderingFeatures>(a.pFeatures->pNext, VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DYNAMIC_RENDERING_FEATURES)) d->dynamicRendering = VK_TRUE;
     if (!a.pFeatures || probePhysical(a.physicalDevice).vendorID != 0x1010) return;
     for (auto* s = (VkBaseOutStructure*)a.pFeatures->pNext; s; s = s->pNext) {
         if ((int)s->sType == 1000528000) { // VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_FLOAT_CONTROLS_2_FEATURES_KHR
@@ -524,6 +636,15 @@ static void after(Wire&, AGetPhysicalDeviceFeatures2& a, int64_t) {
 static void adjustMemProps(VkPhysicalDevice pd, VkPhysicalDeviceMemoryProperties& p) {
     auto cfg = probePhysical(pd);
     if (cfg.directMode == DirectMode::None || p.memoryTypeCount != cfg.nativeCount) return;
+    if (cfg.directMode == DirectMode::Lent) {
+        auto flags = [](const lent::Kind& k, bool promise) { return VkMemoryPropertyFlags(VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT | VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
+            (k.cached ? VK_MEMORY_PROPERTY_HOST_CACHED_BIT : 0) | (k.coherent || promise ? VK_MEMORY_PROPERTY_HOST_COHERENT_BIT : 0)); };
+        const uint32_t heap = p.memoryTypes[cfg.shared.type].heapIndex;
+        p.memoryTypes[cfg.directCached] = {flags(cfg.shared.cached, false), heap};
+        p.memoryTypes[cfg.directCoherent] = {flags(cfg.shared.direct, true), heap};
+        p.memoryTypeCount = cfg.directCoherent + 1;
+        return;
+    }
     p.memoryTypes[cfg.directCached] = p.memoryTypes[cfg.nativeCached];
     uint32_t cohSrc = cfg.nativeCoherent != UINT32_MAX ? cfg.nativeCoherent : cfg.nativeCached;
     p.memoryTypes[cfg.directCoherent] = p.memoryTypes[cohSrc];
@@ -554,6 +675,8 @@ static void before(Wire& w, ACreateDevice& a) {
     auto* c = const_cast<VkDeviceCreateInfo*>(a.pCreateInfo);
     for (unsigned j = 0; j < c->enabledExtensionCount; j++) {
         auto* name = c->ppEnabledExtensionNames[j];
+        if (name && cfg.lent && lent::isPromised(name)) continue;
+        if (name && cfg.passes && !strcmp(name, VK_KHR_DYNAMIC_RENDERING_EXTENSION_NAME)) continue;
         if (!name || !extension(name, true) || hideDeviceExtension(a.physicalDevice, name) || !supported(name)) {
             WARN("unsupported device extension %.100s", name ? name : "(null)");
             w.ok = false;
@@ -567,12 +690,16 @@ static void before(Wire& w, ACreateDevice& a) {
         addUnique(VK_KHR_EXTERNAL_MEMORY_FD_EXTENSION_NAME);
         addUnique(VK_EXT_EXTERNAL_MEMORY_DMA_BUF_EXTENSION_NAME);
     }
+    if (cfg.lent) for (auto* name : lent::needed) addUnique(name);
+    if (cfg.passes) lent::take<void>(c, VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DYNAMIC_RENDERING_FEATURES);
+    c->flags = 0; // HarmonyOS sets one of HUAWEI's own
     c->enabledExtensionCount = w.enabled.size();
     c->ppEnabledExtensionNames = w.enabled.data();
 }
 static void after(Wire&, ACreateDevice& a, int64_t r) {
     if (!r && a.pDevice && *a.pDevice) {
         auto cfg = probePhysical(a.physicalDevice);
+        if (cfg.lent) cfg.describe = (PFN_vkGetAndroidHardwareBufferPropertiesANDROID)vkGetDeviceProcAddr(*a.pDevice, "vkGetAndroidHardwareBufferPropertiesANDROID");
         {
             std::lock_guard g(configLock);
             devConfigs[*a.pDevice] = cfg;
@@ -580,15 +707,26 @@ static void after(Wire&, ACreateDevice& a, int64_t r) {
         cache.start(a.physicalDevice, *a.pDevice);
     }
 }
-static void before(Wire&, ADestroyDevice& a) { cache.stop(a.device); }
+#include "passes.h"
+static void before(Wire&, ADestroyDevice& a) { cache.stop(a.device); passes::gone(a.device); }
+static void before(Wire& w, ACreatePipelineCache& a) {
+    if (a.pCreateInfo && configOf(a.device).vendorID == huawei) vendorOf(a.pCreateInfo->pInitialData, a.pCreateInfo->initialDataSize, told(huawei), huawei);
+}
 static void after(Wire&, ACreatePipelineCache& a, int64_t r) {
     if (!r && a.pPipelineCache && a.pCreateInfo) cache.add(a.device, *a.pPipelineCache, *a.pCreateInfo);
 }
 static void before(Wire&, ADestroyPipelineCache& a) { cache.remove(a.device, a.pipelineCache); }
-static void before(Wire&, ACreateGraphicsPipelines& a) { cache.use(a.device, a.pipelineCache); }
-static void after(Wire&, ACreateGraphicsPipelines& a, int64_t r) { if (!r) cache.compiled(a.device, a.pipelineCache); }
+static void before(Wire&, ACreateGraphicsPipelines& a) { cache.use(a.device, a.pipelineCache); passes::pipelines(a.device, a.createInfoCount, a.pCreateInfos); }
+template<class Stage> static void unmade(const char*, int64_t, uint32_t, const Stage*);
+static void after(Wire&, ACreateGraphicsPipelines& a, int64_t r) {
+    if (!r) cache.compiled(a.device, a.pipelineCache);
+    else if (r < 0 && configOf(a.device).vendorID == huawei) for (uint32_t i = 0; i < a.createInfoCount; i++) if (!a.pPipelines[i]) unmade("graphics", r, a.pCreateInfos[i].stageCount, a.pCreateInfos[i].pStages);
+}
 static void before(Wire&, ACreateComputePipelines& a) { cache.use(a.device, a.pipelineCache); }
-static void after(Wire&, ACreateComputePipelines& a, int64_t r) { if (!r) cache.compiled(a.device, a.pipelineCache); }
+static void after(Wire&, ACreateComputePipelines& a, int64_t r) {
+    if (!r) cache.compiled(a.device, a.pipelineCache);
+    else if (r < 0 && configOf(a.device).vendorID == huawei) for (uint32_t i = 0; i < a.createInfoCount; i++) if (!a.pPipelines[i]) unmade("compute", r, 1, &a.pCreateInfos[i].stage);
+}
 
 static void before(Wire& w, ACreateInstance& a) {
     auto* c = const_cast<VkInstanceCreateInfo*>(a.pCreateInfo);
@@ -610,13 +748,21 @@ static bool externalBuf(const VkBufferCreateInfo* p) {
 static void hostTypes(VkDevice d, VkMemoryRequirements& r) {
     auto cfg = configOf(d);
     if (cfg.directMode == DirectMode::None) return;
+    if (cfg.directMode == DirectMode::Lent) { // what a program never sees stays the driver's own
+        if (r.memoryTypeBits >> cfg.shared.type & 1) r.memoryTypeBits = (r.memoryTypeBits & ~cfg.visibleMask) | 1u << cfg.directCached | 1u << cfg.directCoherent;
+        return;
+    }
     if (r.memoryTypeBits & (1u << cfg.nativeCached))
         r.memoryTypeBits = (1u << cfg.directCached) | (1u << cfg.directCoherent);
 }
 static void addHost(Wire& w, VkDevice d, const VkBufferCreateInfo* info) {
-    if (externalBuf(info)) return;
+    if (externalBuf(info)) {
+        auto* e = lent::find<VkExternalMemoryBufferCreateInfo>(info->pNext, VK_STRUCTURE_TYPE_EXTERNAL_MEMORY_BUFFER_CREATE_INFO);
+        if ((e->handleTypes & lent::dmaBuf) && configOf(d).lent) e->handleTypes = lent::androids;
+        return;
+    }
     auto cfg = configOf(d);
-    if (cfg.directMode == DirectMode::None) return;
+    if (cfg.directMode == DirectMode::None || cfg.directMode == DirectMode::Lent) return;
     auto* c = const_cast<VkBufferCreateInfo*>(info);
     VkExternalMemoryHandleTypeFlags ht = cfg.directMode == DirectMode::HostPtr
         ? VK_EXTERNAL_MEMORY_HANDLE_TYPE_HOST_ALLOCATION_BIT_EXT
@@ -640,6 +786,7 @@ static void after(Wire& w, ACreateBuffer& a, int64_t result) {
     out = {m.size, m.alignment, m.memoryTypeBits, RequirementResult::Buffer};
 }
 static void after(Wire& w, ACreateImage& a, int64_t result) {
+    if (!result && a.pImage && *a.pImage) passes::image(a.device, *a.pImage, *a.pCreateInfo);
     auto& out = exchangeAt(w.shared).requirements;
     out.kind = RequirementResult::None;
     if (result || !a.pImage || !*a.pImage || !a.pCreateInfo || a.pCreateInfo->flags || a.pCreateInfo->pNext) return;
@@ -672,6 +819,7 @@ static void before(Wire& w, AAllocateMemory& a) {
     v.isDirectCoherent = cfg.directMode != DirectMode::None && v.type == cfg.directCoherent;
     v.isNativeCoherent = v.type < cfg.nativeCount && ((cfg.coherentMask >> v.type) & 1u) != 0;
     v.backingCoherent = cfg.cachedIsCoherent;
+    if (cfg.directMode == DirectMode::Lent) { v.isLent = v.isDirect; v.backingCoherent = (v.isDirectCoherent ? cfg.shared.direct : cfg.shared.cached).coherent; return; }
     if (!v.isDirect) return;
 
     v.pages = std::make_unique<Pages>();
@@ -727,6 +875,7 @@ static void after(Wire&, AFreeMemory& a, int64_t) {
     std::lock_guard guard(memoryLock);
     allocations.erase(a.memory);
 }
+#include "lent_calls.h"
 static void before(Wire& w, AUnmapMemory& a) { w.unmap(a.memory); }
 static void before(Wire& w, AUnmapMemory2& a) { w.unmap(a.pMemoryUnmapInfo->memory); }
 static void before(Wire& w, AFlushMappedMemoryRanges& a) { w.ranges(true, a.memoryRangeCount, a.pMemoryRanges); }
@@ -760,6 +909,7 @@ static void after(Wire& w, AResetDescriptorPool& a, int64_t r) {
     if (!r) dropChildren(K_DescriptorSet, (uint64_t)a.descriptorPool, w.device, w.instance);
 }
 static void after(Wire& w, ADestroyDevice&, int64_t) {
+    lentGone(w.device);
     ++dispatchGeneration;
     dropChildren(K_Unknown, 0, w.device, w.instance);
     {
@@ -827,14 +977,21 @@ static void* serve(void* arg) {
     return nullptr;
 }
 int main(int argc, char** argv) {
-    if ((argc != 3 && argc != 4) || strcmp(argv[1], "--fd") || strcmp(argv[2], "3")) return 2;
-    if (argc == 4 && !strcmp(argv[3], "--cache")) {
+    if (argc < 3 || strcmp(argv[1], "--fd") || strcmp(argv[2], "3")) return 2;
+    for (int i = 3; i < argc; i++) { // spawn.cc says which file is what
         struct stat st{};
-        if (!fstat(4, &st) && S_ISDIR(st.st_mode) && st.st_uid == getuid()) {
+        if (!strcmp(argv[i], "--cache") && !fstat(4, &st) && S_ISDIR(st.st_mode) && st.st_uid == getuid()) {
             fcntl(4, F_SETFD, FD_CLOEXEC);
             cache.dir = 4;
+        } else if (!strcmp(argv[i], "--buffers") && !fstat(5, &st) && S_ISSOCK(st.st_mode)) {
+            fcntl(5, F_SETFD, FD_CLOEXEC);
+            lent::door.socket = 5;
+        } else if (!strcmp(argv[i], "--log") && !fstat(6, &st) && S_ISREG(st.st_mode)) {
+            fcntl(6, F_SETFD, FD_CLOEXEC);
+            logFile = 6;
         }
     }
+    lent::start();
     prctl(PR_SET_NAME, "AndroidVk", 0, 0, 0);
     constexpr int ctrl = 3;
     fcntl(ctrl, F_SETFD, FD_CLOEXEC);

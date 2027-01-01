@@ -16,4 +16,6 @@ template<class Layout,class Set> struct Binds {
   }
   // What has to be bound again after somebody else used this set: its last call, and those after it that share sets with it
   template<class F> void again(unsigned set,F bind)const{ int i=n-1; while(i>=0&&!(c[i].mask()>>set&1))i--; if(i>=0)for(;i<n;i++)bind(c[i]); }
+  // After somebody bound a set with another layout, which by the letter of the specification takes away those below it, too
+  template<class F> void all(F bind)const{ for(int i=0;i<n;i++)bind(c[i]); }
 };
