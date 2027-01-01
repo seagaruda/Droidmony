@@ -1,0 +1,46 @@
+# For a short time only: does the merged package go over the one before on Android 12, and does the app open there?
+name: Install
+on:
+  push:
+    branches: [maleoon910-vkbridge]
+    paths: [.github/workflows/install.yml]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  install:
+    name: On Android 12
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: The packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+          R: ${{ github.repository }}
+        run: |
+          mkdir p; cd p
+          for a in 147:18382563244 213:18392861125; do curl -sSL -H "Authorization: Bearer $GH_TOKEN" -o "${a%%:*}.apk" "https://api.github.com/repos/$R/actions/artifacts/${a#*:}/zip"; done
+          sha256sum *.apk
+          python3 - *.apk <<'PY'
+          import hashlib, sys, zipfile
+          for f in sys.argv[1:]:
+              d = open(f, 'rb').read(); print('SUMS', f, len(d), ''.join(hashlib.sha256(d[i:i + (1 << 20)]).hexdigest()[:6] for i in range(0, len(d), 1 << 20)))
+              z = zipfile.ZipFile(f); print('FILES', f, len(z.namelist()), 'a fault in', z.testzip(), [(i.filename, i.file_size, i.compress_type) for i in z.infolist() if i.filename.endswith(('msh.bin', 'libandroidvk.so', 'libandroidvkspawn.so', 'libmsh.so', 'libscreen.so', 'classes.dex'))])
+          PY
+          T=$(ls -d "$ANDROID_HOME"/build-tools/* | tail -1)
+          for f in *.apk; do echo "== $f"; "$T/aapt2" dump badging "$f" 2> /dev/null | grep -E '^package|^application-label:' | cut -c1-200; "$T/apksigner" verify -v --print-certs --min-sdk-version 31 --max-sdk-version 31 "$f" 2>&1 | grep -iE 'verified using v[123]|SHA-256 digest' | head -4; done
+      - name: Android 12
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules > /dev/null; sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm
+          S=$(ls -d "$ANDROID_HOME"/cmdline-tools/*/bin | tail -1); I='system-images;android-31;google_apis;x86_64'; export ANDROID_AVD_HOME=$HOME/avd; mkdir -p "$ANDROID_AVD_HOME"
+          (yes || true) 2> /dev/null | "$S/sdkmanager" --install "$I" emulator platform-tools > /tmp/sdk.log 2>&1 || true
+          echo no | "$S/avdmanager" create avd -f -n t -k "$I" -d pixel_5 > /dev/null
+          nohup "$ANDROID_HOME/emulator/emulator" -avd t -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -no-metrics -memory 4096 -partition-size 8000 > /tmp/emu.log 2>&1 &
+          A="$ANDROID_HOME/platform-tools/adb"; "$A" start-server; B=no
+          for i in $(seq 1 100); do [ "$("$A" shell getprop sys.boot_completed 2> /dev/null | tr -d '\r')" = 1 ] && { B=yes; break; }; sleep 4; done
+          echo "up: $B"; [ $B = yes ] || { tail -25 /tmp/emu.log; exit 1; }
+          P=moe.n4tsu.ash.maleoon; cd p
+          for n in 147 213; do echo "CASE $n: $("$A" install -r "$n.apk" 2>&1 | tail -1)"; "$A" shell dumpsys package $P | grep -m1 versionCode | tr -d '\r'
+            "$A" logcat -c || true; "$A" shell am start -W -n $P/moe.n4tsu.ash.Home 2>&1 | tr -d '\r' | grep -E 'Status|Error|TotalTime' || true; sleep 15
+            echo "alive: $("$A" shell pidof $P:home $P | tr -d '\r')"; "$A" logcat -d | grep -E 'FATAL EXCEPTION|AndroidRuntime.*(Exception|Error|at moe)|msh ' | head -12 | cut -c1-220 || true
+            "$A" shell uiautomator dump /data/local/tmp/u.xml > /dev/null 2>&1 || true; "$A" shell cat /data/local/tmp/u.xml | grep -o 'text="[^"]\+"' | head -14 | tr '\n' ' '; echo; "$A" shell am force-stop $P; done
