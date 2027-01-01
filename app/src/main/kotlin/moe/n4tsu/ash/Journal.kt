@@ -16,7 +16,8 @@ object Journal {
     fun folder(base: File, ago: Int) = if (ago == 0) File(base, "run") else File(base, "run/before.$ago")
     /** The earlier starts there are, by the time they ended; the latest first. */
     fun past(base: File): List<Long> = (1..KEEP).map { folder(base, it) }.takeWhile { it.isDirectory }.map { d -> files.filter { it != "app.log" }.maxOf { File(d, it).lastModified() } }
-    fun crashes(base: File): List<File> = File(base, "root/data/log/faultlog/faultlogger").listFiles()?.filter { it.isFile }?.sortedByDescending { it.lastModified() } ?: emptyList()
+    private fun newest(d: File): List<File> = d.listFiles()?.filter { it.isFile }?.sortedByDescending { it.lastModified() } ?: emptyList()
+    fun crashes(base: File): List<File> = newest(File(base, "root/data/log/faultlog/faultlogger"))
 
     /** Before a start. */
     @JvmStatic fun turn(base: File) { try { val now = folder(base, 0); if (files.none { File(now, it).length() > 0 }) return; android(File(now, "app.log"))
@@ -51,5 +52,6 @@ object Journal {
         put("now/programs.txt") { programs().byteInputStream() }
         for (i in 0..KEEP) for (n in files) File(folder(base, i), n).let { if (it.length() > 0 && !(i == 0 && n == "app.log")) put((if (i == 0) "now" else "before.$i") + "/$n") { it.inputStream() } }
         File(base, "root/data/log/mesa.log").let { if (it.length() > 0) put("now/mesa.log") { it.inputStream().also { i -> i.skip(maxOf(0L, it.length() - REST)) } } }
-        for (f in crashes(base).take(100)) put("crashes/${f.name}") { f.inputStream() } } }
+        for (f in crashes(base).take(100)) put("crashes/${f.name}") { f.inputStream() }
+        for (f in newest(File(base, "root/data/log/faultlog/temp")).take(40)) put("crashes/temp/${f.name}") { f.inputStream() } } } // those that HarmonyOS has not sorted in yet
 }
