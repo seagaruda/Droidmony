@@ -21,6 +21,9 @@ Video and camera pictures have no format that both sides know. They are given to
 
 ## When it does not work
 
+**It stops at about 8 %, before anything is drawn.** That is no matter of the GPU. HarmonyOS' programs sign their return addresses with the processor's B key, and the kernel of HarmonyOS 4.2 gives a forked child another one, so that the child ends with SIGILL as soon as it returns ([#250](https://github.com/NarYuki/Droidmony/issues/250), a Kirin 9000WE). #247 switches the keys off; whether a child still has them off depends on the kernel, so the SIGILL recovery of `runtime/filter.cc` is now always there (`tests/pac.cc`). `rt.log` begins with what this kernel does: `msh: pac ... ctl=0 get=0 keys=3 fork=7, then keys=0 fork=c`. The last one says whether a child has the keys off (`c`) or on again (`3`); `msh: fpac-fix` names the programs that were helped. `programs.txt` shows where each program waits at the moment the logs are saved.
+
+
 Droidmony's exported logs have it all. `gpu.log` is new, and is written even where the phone keeps an app's lines out of Android's log:
 
 | Line in `gpu.log` | What it says |

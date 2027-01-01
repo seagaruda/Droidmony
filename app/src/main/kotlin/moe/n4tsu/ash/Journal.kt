@@ -29,6 +29,14 @@ object Journal {
     /** What Android's log still has of Droidmony, its earlier processes included. */
     private fun android(to: File) { val p = ProcessBuilder("/system/bin/logcat", "-d", "-v", "threadtime", "-t", "20000").redirectErrorStream(true).redirectOutput(to).start(); if (!p.waitFor(5, TimeUnit.SECONDS)) p.destroyForcibly() }
 
+    /** HarmonyOS' programs as they are at this moment, each thread with the call it waits in: of a start that hangs no log says where. */
+    private fun programs(): String { fun r(p: String) = Store.read(File(p)).trim(); val b = StringBuilder("pid parent state name; signals blocked and caught; then its threads: id state name, where in the kernel, call and arguments\n")
+        for (p in (File("/proc").list() ?: emptyArray()).mapNotNull { it.toIntOrNull() }.sorted()) { val line = r("/proc/$p/cmdline"); if (!line.startsWith("msh\u0000") || b.length > 1 shl 20) continue
+            fun of(f: String) = r("$f/status").lines().associate { it.substringBefore(':') to it.substringAfter(':').trim() }; val s = of("/proc/$p")
+            b.append("\n$p ${s["PPid"]} ${s["State"]} ${line.split('\u0000').drop(2).joinToString(" ").take(160)}; ${s["SigBlk"]} ${s["SigCgt"]}\n")
+            for (t in (File("/proc/$p/task").list() ?: emptyArray()).sorted().take(40)) { val d = "/proc/$p/task/$t"; val w = of(d); b.append("  $t ${w["State"]?.take(1)} ${w["Name"]}, ${r("$d/wchan")}, ${r("$d/syscall")}\n") } }
+        return b.toString() }
+
     private var noted = false
     /** Notes once per process when the app is running under another application ID. */
     @JvmStatic fun notePackage(c: Context) { if (noted) return; noted = true; if (!Release.official(c.packageName)) android.util.Log.w("msh", "unofficial package: ${c.packageName} (official: ${Release.PACKAGE}, ${Release.SOURCE})") }
@@ -40,6 +48,7 @@ object Journal {
         put("about.txt") { ("Droidmony ${Installer.version(c)} ($pkg), parts ${Installer.parts(c)}\nAndroid ${android.os.Build.VERSION.RELEASE} (${android.os.Build.VERSION.SDK_INT}), ${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}, ${android.os.Build.SOC_MODEL}, kernel ${android.system.Os.uname().release}\n\n" + Store.read(Record.file(base))).byteInputStream() }
         val t = File.createTempFile("log", null, c.cacheDir); try { android(t); put("now/app.log") { t.inputStream() }
             if (up) { Store.process(c, d.id, "hilog -x").let { p -> t.outputStream().use { o -> val w = Thread { try { p.inputStream.copyTo(o) } catch (e: IOException) { } }; w.start(); if (!p.waitFor(20, TimeUnit.SECONDS)) p.destroyForcibly(); w.join(1000) } }; put("now/hilog.txt") { t.inputStream() } } } finally { t.delete() }
+        if (up) put("now/programs.txt") { programs().byteInputStream() }
         for (i in 0..KEEP) for (n in files) File(folder(base, i), n).let { if (it.length() > 0 && !(i == 0 && n == "app.log")) put((if (i == 0) "now" else "before.$i") + "/$n") { it.inputStream() } }
         File(base, "root/data/log/mesa.log").let { if (it.length() > 0) put("now/mesa.log") { it.inputStream().also { i -> i.skip(maxOf(0L, it.length() - REST)) } } }
         for (f in crashes(base).take(100)) put("crashes/${f.name}") { f.inputStream() } } }

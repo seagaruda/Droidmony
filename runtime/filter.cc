@@ -34,6 +34,7 @@ static inline u64 xpac(u64 p){ register u64 r asm("x30")=p; asm volatile("hint #
 #else
 static inline u64 xpac(u64 p){ return p&0x0000fffffffffffful; }
 #endif
+u64 own_ill[4];
 static void on_ill(int sig,Info*i,Uc*u){
   u32 insn=0xffffffffu;
   if(i->code==2&&u->pc>=4096&&!(u->pc&3)&&kread(u->pc,&insn,4)){
@@ -45,8 +46,22 @@ static void on_ill(int sig,Info*i,Uc*u){
     else hit=false;
     if(hit){ u->pstate&=~(3ul<<10); static u32 nf; if(__atomic_fetch_add(&nf,1,__ATOMIC_RELAXED)<4)say("msh: fpac-fix prog=%s pid=%d pc=%x\n",prog?prog:"?",(u64)sc(N_getpid),orig_pc); return; }
   }
+  // another reason than a key: the program's own handler, if it has one (it gets what the kernel gave), otherwise the program ends as it would have
+  if(u64 h=own_ill[0];h>1){ if(own_ill[1]&0x80000000u)own_ill[0]=0; ((void(*)(int,Info*,Uc*))h)(sig,i,u); return; }
   Ksa d={0,0,0,0}; sc(N_sigaction,(u64)sig,(u64)&d,0,8);
   u64 m=1ul<<((u32)sig-1); sc(N_sigprocmask,1,(u64)&m,0,8);
   sc(N_tgkill,(u64)sc(N_getpid),(u64)sc(N_gettid),(u64)sig); }
 void install_sigill(){ Ksa a={(void*)on_ill,0x4|0x40000000|0x04000000,(void*)rt_sigreturn,0}; sc(N_sigaction,4,(u64)&a,0,8); u64 m=1ul<<3; sc(N_sigprocmask,1,(u64)&m,0,8); }
+#ifdef __aarch64__
+// Is a key in use here (1: A, 2: B), and is it the one of `was` (4, 8)? Addresses are only signed, never checked, so nothing can trap.
+static u64 signs(bool b){ u64 h=0; for(u64 m=1;m<5;m++){ register u64 p asm("x0")=0x10000; register u64 s asm("x1")=m<<4; if(b)asm volatile(".inst 0xdac10420":"+r"(p):"r"(s)); else asm volatile(".inst 0xdac10020":"+r"(p):"r"(s)); h=h*31+(p^0x10000); } return h; }
+static u32 keys(u64*was){ u64 a=signs(false),b=signs(true); u32 r=(a?1u:0u)|(b?2u:0u)|(a==was[0]?4u:0u)|(b==was[1]?8u:0u); was[0]=a; was[1]=b; return r; }
+static u32 keys_forked(u64*was){ i64 p=sc(220,17); if(!p)sc(N_exit_group,keys(was)); int st=0; if(p<0||sc(260,(u64)p,(u64)&st)!=p)return 0xff; return (u32)st>>8&0xff; }
+// The first program tells what this kernel does with the keys: before and after they are switched off, in itself and in a child. fork=f: on and the same; 7: on, but the B key is another; c: still off; 3: on again
+void pac_setup(u64 hwcap,u64 hwcap2,bool tell){ u64 was[2]={0,0}; u32 on=0,child=0; if(tell){ on=keys(was)&3; child=keys_forked(was); }
+  i64 ctl=sc(N_prctl,60,0xf,0,0); if(ctl<0)ctl=sc(N_prctl,60,2,0,0); pac_trap=true; install_sigill();
+  if(tell){ u64 now[2]={0,0}; u32 off=keys(now)&3; say("msh: pac hwcap=%x hwcap2=%x ctl=%d get=%d keys=%x fork=%x, then keys=%x fork=%x\n",hwcap,hwcap2,ctl,sc(N_prctl,61),(u64)on,(u64)child,(u64)off,(u64)keys_forked(now)); } }
+#else
+void pac_setup(u64,u64,bool){ }
+#endif
 void install_sigsys(){ Ksa a={(void*)on_sys,0x4|0x40000000|0x08000000|0x04000000|0x10000000,(void*)rt_sigreturn,0}; sc(N_sigaction,31,(u64)&a,0,8); u64 m=(1ul<<30)|(pac_trap?(1ul<<3):0ul); sc(N_sigprocmask,1,(u64)&m,0,8); }
