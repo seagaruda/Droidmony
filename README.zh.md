@@ -86,7 +86,7 @@ Droidmony 的灵感来自 [iDroid](https://github.com/tiann/iDroid)，在此衷�
 
 Mali GPU 的移植由 [adamk324](https://github.com/adamk324) 完成，基于 Mesa 的 PanVK 以及 [panvk-kbase-android](https://github.com/zenithblue-oss/panvk-kbase-android) 针对 Arm 内核驱动的补丁。
 
-可选的系统级桥接能力（如 WLAN 扫描与切换）使用基于 RikkaApps [Shizuku-API](https://github.com/RikkaApps/Shizuku-API) 的 [HSSkyBoy/Shizuku-API](https://github.com/HSSkyBoy/Shizuku-API)（13.1.6），并以 [HSSkyBoy/Shizuku](https://github.com/HSSkyBoy/Shizuku) 作为设计标准和推荐版本。
+可选的系统级桥接能力（如 WLAN 扫描与切换）使用 RikkaApps 的 [Shizuku-API](https://github.com/RikkaApps/Shizuku-API)，并以 [HSSkyBoy/Shizuku](https://github.com/HSSkyBoy/Shizuku) 作为设计标准和推荐版本。
 
 ## Star历史
 

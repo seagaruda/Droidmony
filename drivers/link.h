@@ -20,13 +20,13 @@
 #include <time.h>
 #include <unistd.h>
 #include <dlfcn.h>
+#include "lock.h"
 #ifdef SYSTEM_NEW
 void*operator new(size_t n); void operator delete(void*p)noexcept;
 #else
 void*operator new(size_t n){ return calloc(1,n); } void operator delete(void*p)noexcept{ free(p); } void operator delete(void*p,size_t)noexcept{ free(p); }
 #endif
 #define EXPORT extern "C" __attribute__((visibility("default")))
-struct Lock { u32 v=0; void lock(){ for(int i=0;__atomic_exchange_n(&v,1,__ATOMIC_ACQUIRE);i++)if(i>200)sched_yield(); } void unlock(){ __atomic_store_n(&v,0,__ATOMIC_RELEASE); } };
 struct NB { u32 id; u64 off,size; u32 w,h,stride,fmt; u64 usage; }; // off: the inode, which names a dma-buf in every process
 struct PL { NB nb; int dst[4],crop[4]; u32 alpha,blend,flags,color; };
 struct BufferHandle { int fd,width,stride,height,size,format; u64 usage; void*virAddr; u64 phyAddr; u32 reserveFds,reserveInts; int reserve[]; };
@@ -86,16 +86,19 @@ static void source_done(Ctx&c){
     *at=p->next; close(p->fd); free(p);
   }
 }
+// -1: the picture is on the screen already; NO_FENCE: it is not, and no fence could be made for it.
+enum { NO_FENCE=-2 };
 static int seq_fd(Ctx&c,u64 seq){
   if(__atomic_load_n(&c.done,__ATOMIC_ACQUIRE)>=seq)return -1;
   if(c.mali.fd>=0||c.use_source){
     Xl.lock();
     int fd=-1;
-    if(seq>c.done)fd=c.mali.fd>=0?kb_fence(c.mali,seq):source_fd(c,seq);
+    if(seq>c.done&&(fd=c.mali.fd>=0?kb_fence(c.mali,seq):source_fd(c,seq))<0)fd=NO_FENCE;
     Xl.unlock();
     return fd;
   }
-  KtGet g={seq,c.tl,-1}; if(ioctl(c.kgsl,_IOWR(9,0x5C,KtGet),&g))return -1; return g.fd;
+  KtGet g={seq,c.tl,-1}; if(!ioctl(c.kgsl,_IOWR(9,0x5C,KtGet),&g)&&g.fd>=0)return g.fd;
+  return __atomic_load_n(&c.done,__ATOMIC_ACQUIRE)>=seq?-1:NO_FENCE;
 }
 static void seq_done(Ctx&c,u64 seq){
   Xl.lock();

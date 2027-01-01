@@ -24,6 +24,19 @@ object Phantom {
         return effective.equals("false", true) || effective == "0"
     }
 
+    /**
+     * Tells HarmonyOS being killed again and again from it being restarted. Only signal 9 to its first program counts, and only while the limit holds:
+     * when HarmonyOS restarts, switches off or breaks down by itself, that program ends with a code of its own.
+     */
+    class Ends {
+        private var at = -1L
+        /** HarmonyOS has ended with this code (-1: its first program still ran). True the second time within three minutes; then counting begins anew. */
+        fun twice(now: Long, code: Int, limited: Boolean): Boolean {
+            val killed = limited && code == 128 + 9; val again = killed && at >= 0 && now - at <= 180_000
+            at = if (killed && !again) now else -1; return again
+        }
+    }
+
     /** Manufacturers whose ROMs block or hide ADB settings writes unless an extra developer toggle is enabled. */
     enum class Hint { OPLUS, XIAOMI, HUAWEI, VIVO }
 

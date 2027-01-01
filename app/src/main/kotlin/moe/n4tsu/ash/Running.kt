@@ -25,9 +25,12 @@ class Running : Service() {
     }
     override fun onDestroy() { base = null; super.onDestroy() }
     companion object {
+        const val ACTION_APP = "moe.n4tsu.ash.APP_STATE"
         private var base: ((Stage, droidmony.Load?) -> Notification)? = null; private var stage = Stage.PREPARE; private var load: droidmony.Load? = null; private val since = System.currentTimeMillis()
         @JvmStatic fun begin(c: Context, id: String) { try { c.startForegroundService(Intent(c, Running::class.java).putExtra("device", id)) } catch (e: Exception) { android.util.Log.w("msh", "running", e) } }
         @JvmStatic fun end(c: Context) { c.stopService(Intent(c, Running::class.java)) }
+        /** Tells the container process when :home enters/leaves the foreground or app-level background settings change. */
+        @JvmStatic fun notifyApp(c: Context, homeFront: Boolean? = null) { val i = Intent(ACTION_APP).setPackage(c.packageName); if (homeFront != null) i.putExtra("home", homeFront); c.sendBroadcast(i) }
         /** Android takes only a few changes a second of all notifications: a new one for each 3% is enough. */
         fun tell(c: Context, s: Stage, l: droidmony.Load?) { Handler(Looper.getMainLooper()).post { if (s != stage || (l?.part ?: 0f) - (load?.part ?: 0f) >= .03f) { stage = s; load = l; base?.let { c.getSystemService(NotificationManager::class.java).notify(3, it(s, l)) } } } }
     }

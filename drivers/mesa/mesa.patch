@@ -166,7 +166,7 @@
  dri2_teardown_device(struct dri2_egl_display *dri2_dpy)
 --- a/src/egl/drivers/dri2/platform_ohos.c
 +++ b/src/egl/drivers/dri2/platform_ohos.c
-@@ -0,0 +1,343 @@
+@@ -0,0 +1,344 @@
 +/*
 + * EGL on HarmonyOS, for zink on the phone's own Vulkan driver (msh).
 + * Windows go through kopper: the system's Vulkan loader brings the swapchain for its windows. Buffers of the system become EGL images as dma-bufs.
@@ -233,12 +233,13 @@
 +   {12, PIPE_FORMAT_R8G8B8A8_UNORM, DRM_FORMAT_ABGR8888},
 +   {11, PIPE_FORMAT_R8G8B8X8_UNORM, DRM_FORMAT_XBGR8888},
 +   {3, PIPE_FORMAT_B5G6R5_UNORM, DRM_FORMAT_RGB565},
-+   {35, PIPE_FORMAT_R10G10B10A2_UNORM, DRM_FORMAT_ABGR2101010},
-+   {40, PIPE_FORMAT_R16G16B16A16_FLOAT, DRM_FORMAT_ABGR16161616F},
++   {34, PIPE_FORMAT_R10G10B10A2_UNORM, DRM_FORMAT_ABGR2101010},
++   {39, PIPE_FORMAT_R16G16B16A16_FLOAT, DRM_FORMAT_ABGR16161616F},
 +   {20, PIPE_FORMAT_B8G8R8A8_UNORM, DRM_FORMAT_ARGB8888},
 +   {19, PIPE_FORMAT_B8G8R8X8_UNORM, DRM_FORMAT_XRGB8888},
 +   {24, PIPE_FORMAT_NONE, DRM_FORMAT_NV12},
 +   {25, PIPE_FORMAT_NONE, DRM_FORMAT_NV21},
++   {35, PIPE_FORMAT_NONE, DRM_FORMAT_P010},
 +   {36, PIPE_FORMAT_NONE, DRM_FORMAT_P010},
 +};
 +

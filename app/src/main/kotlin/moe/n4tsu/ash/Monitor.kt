@@ -3,6 +3,8 @@ package moe.n4tsu.ash
 import android.content.Context
 import android.os.BatteryManager
 import android.os.SystemClock
+import android.system.ErrnoException
+import android.system.Os
 import droidmony.*
 import droidmony.State
 import java.io.File
@@ -32,17 +34,21 @@ class Monitor(private val c: Context, private val id: String, private val frames
     private val sensors by lazy { (File("/sys/class/thermal").listFiles() ?: emptyArray()).map { Meter.sensor(Store.read(File(it, "type")).trim()) to File(it, "temp") }.filter { it.first > 0 && Store.read(it.second).isNotEmpty() }.groupBy { it.first }.flatMap { (_, l) -> l.sortedBy { it.second.path }.let { x -> x.filterIndexed { i, _ -> i % ((x.size + 4) / 5) == 0 } } } }
 
     // ---- the start, out of the logs it writes ----
-    private val kmsg = File(run, "kmsg"); private val mesa = File(root, "data/log/mesa.log"); private var start = Startup(); private var read = 0L; private var mesaFrom = 0L; private var looked = 0L; private val began = System.currentTimeMillis()
-    @Synchronized private fun fresh() { start = Startup(); read = 0; mesaFrom = mesa.length(); scannedAt = 0; tracked = emptyList() } // the driver's log goes on over the starts, the kernel's begins anew
+    private val kmsg = File(run, "kmsg"); private val mesa = File(root, "data/log/mesa.log"); private var start = Startup(); private var read = 0L; private val drawing = Growing(); private var looked = 0L; private val began = System.currentTimeMillis()
+    @Synchronized private fun fresh() { start = Startup(); read = 0; drawing.skip(mesa.length(), number(mesa)); scannedAt = 0; tracked = emptyList() } // the driver's log goes on over the starts, the kernel's begins anew
     private fun more(f: File, from: Long): String = try { RandomAccessFile(f, "r").use { r -> val n = r.length(); if (n <= from) "" else { r.seek(from); ByteArray(minOf(n - from, 1L shl 20).toInt()).also { r.readFully(it) }.toString(Charsets.ISO_8859_1) } } } catch (e: IOException) { "" }
+    private fun number(f: File) = try { Os.stat(f.path).st_ino } catch (e: ErrnoException) { 0L }
+    /** What has come to the GPU driver's log since the last look. */
+    @Synchronized private fun driver() { try { RandomAccessFile(mesa, "r").use { r -> r.seek(drawing.from(r.length(), Os.fstat(r.fd).st_ino)); val b = ByteArray(1 shl 16); while (true) { val n = r.read(b); if (n <= 0) break; start.driver(drawing.feed(String(b, 0, n, Charsets.ISO_8859_1))) } } } catch (e: IOException) { } catch (e: ErrnoException) { } }
     /** Why this start cannot succeed, as soon as the system says so; null as long as it can. */
     @Synchronized fun fault(): Fault? { val now = SystemClock.elapsedRealtime(); if (phase != Stage.INIT || start.up || start.fault != null || now - looked < 400) return start.fault; looked = now
-        val t = more(kmsg, read); read += t.length; start.feed(t); start.driver(more(mesa, mesaFrom)); if (!Limits.gpu(c)) start.without("No supported GPU driver (${Limits.chip.ifEmpty { "${android.os.Build.SOC_MANUFACTURER} ${android.os.Build.SOC_MODEL}" }})"); return start.fault }
+        val t = more(kmsg, read); read += t.length; start.feed(t); driver(); if (!Limits.gpu(c)) start.without("No supported GPU driver (${Limits.chip.ifEmpty { "${android.os.Build.SOC_MANUFACTURER} ${android.os.Build.SOC_MODEL}" }})"); return start.fault }
     /** The same after init has ended by itself; `code`: 42 and 43 are HarmonyOS' own wish to restart and to switch off. */
-    @Synchronized fun over(code: Int): Fault? { while (true) { val t = more(kmsg, read); if (t.isEmpty()) break; read += t.length; start.feed(t) }; start.driver(more(mesa, mesaFrom)); start.over(code, code == 42 || code == 43, listOf("init.log", "rt.log").flatMap { n -> Store.read(File(run, n)).lines().filter { it.isNotBlank() }.takeLast(4) }); return start.fault }
+    @Synchronized fun over(code: Int): Fault? { while (true) { val t = more(kmsg, read); if (t.isEmpty()) break; read += t.length; start.feed(t) }; driver(); start.over(code, code == 42 || code == 43, listOf("init.log", "rt.log").flatMap { n -> Store.read(File(run, n)).lines().filter { it.isNotBlank() }.takeLast(4) }); return start.fault }
     @Synchronized private fun load() = start.load
     /** What was written about the end of this program since the start: the GPU driver's errors if it draws, the reason and the innermost calls. */
-    fun report(program: String): List<String> = (if (program in listOf("render_service", "composer_host", "allocator_host")) more(mesa, mesaFrom).lines().filter { "error:" in it }.distinct().takeLast(3) else emptyList()) + crash(program)
+    fun report(program: String): List<String> = (if (program in listOf("render_service", "composer_host", "allocator_host")) errors() else emptyList()) + crash(program)
+    @Synchronized private fun errors(): List<String> { driver(); return drawing.errors.takeLast(3) }
     private fun crash(program: String): List<String> = Journal.crashes(File(run.parent!!)).firstOrNull { program in it.name && it.lastModified() >= began }?.let { f -> try { f.useLines { l -> l.take(200).filter { it.startsWith("Reason:") || Regex("#0[0-5] .*").matches(it) }.map { it.replace(Regex(" /\\S*/"), " ").replace(Regex("\\([0-9a-f]{32}\\)"), "").take(160) }.take(7).toList() } } catch (e: IOException) { null } } ?: emptyList()
 
     init { isDaemon = true; priority = MIN_PRIORITY }
@@ -69,14 +75,15 @@ class Monitor(private val c: Context, private val id: String, private val frames
             stage = if (recovery()) Stage.RECOVERY else Stage.of(names, frames() > 0, done)
             if (!done && frames() > 0 && now - asked > 2500) { asked = now; Thread { if (Store.shell(c, id, "param get bootevent.boot.completed", 5).text.trim() == "true") done = true }.start() }
         }
-        Main.unseen(stage.busy); val fresh = took.putIfAbsent(stage, now - since) == null; if (stage.busy) fault(); val load = if (stage.busy) load() else null; if (!over) Running.tell(c, stage, load)
+        Main.unseen(stage.busy && !Main.bgBlocked()); val fresh = took.putIfAbsent(stage, now - since) == null; if (stage.busy) fault(); val load = if (stage.busy) load() else null; if (!over) Running.tell(c, stage, load)
         if (seen) measure(now, pids)
-        val sleeps = Main.asleep() != 0; if (sleeps && !slept) Main.now?.keep(true); slept = sleeps
+        val off = Main.asleep() != 0; if (off && !slept) Main.now?.keep(true); slept = off
+        val sleeps = Main.sleeping()
         val s = droidmony.State(stage, since, took.toMap(), last, sleeps, load); val t = s.toString()
         if (!over && t != said) { said = t; try { Store.write(File(run, "state"), t) } catch (e: IOException) { } }
         if (fresh && stage == Stage.READY && Store.conf(c, id)[Settings.APPS].isNotEmpty()) Work.begin(c, id)
         if (overlay) show(s)
-        return if (seen || stage != Stage.READY) 1000L else if (sleeps) 4000L else 2000L
+        return if (Main.bgBlocked()) 4000L else if (seen || stage != Stage.READY) 1000L else if (sleeps) 4000L else 2000L
     }
     private fun now0() = System.currentTimeMillis()
     private companion object { const val NONE = "-" }

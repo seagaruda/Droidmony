@@ -25,6 +25,9 @@ object Journal {
     /** Those that have grown too large keep their end. Everybody who writes to them appends. */
     @JvmStatic fun trim(base: File) { for (n in files) { val f = File(folder(base, 0), n); if (f.length() > MOST) try { cut(f) } catch (e: IOException) { android.util.Log.w("msh", "logs", e) } } }
     private fun cut(f: File) { val b = RandomAccessFile(f, "r").use { r -> r.seek(maxOf(0, r.length() - REST)); ByteArray(minOf(REST.toLong(), r.length()).toInt()).also { r.readFully(it) } }; val from = b.indexOf(10) + 1; FileOutputStream(f).close(); FileOutputStream(f, true).use { it.write(b, from, b.size - from) } }
+    private fun tail(f: File): InputStream { if (f.length() <= REST) return f.inputStream()
+        val b = RandomAccessFile(f, "r").use { r -> val len = r.length(); val size = minOf(REST.toLong(), len).toInt(); r.seek(maxOf(0L, len - size)); ByteArray(size).also { r.readFully(it) } }
+        val nl = b.indexOf(10); val from = if (nl in 0 until b.size - 1) nl + 1 else 0; return ByteArrayInputStream(b, from, b.size - from) }
 
     /** What Android's log still has of Droidmony, its earlier processes included. */
     private fun android(to: File) { val p = ProcessBuilder("/system/bin/logcat", "-d", "-v", "threadtime", "-t", "20000").redirectErrorStream(true).redirectOutput(to).start(); if (!p.waitFor(5, TimeUnit.SECONDS)) p.destroyForcibly() }
@@ -37,9 +40,11 @@ object Journal {
     fun pack(c: Context, d: Device, up: Boolean, out: OutputStream) { val base = Store.folder(c, d.id); ZipOutputStream(out.buffered()).use { z ->
         fun put(n: String, from: () -> InputStream) { try { from().use { i -> z.putNextEntry(ZipEntry(n)); i.copyTo(z); z.closeEntry() } } catch (e: IOException) { android.util.Log.w("msh", "logs: $n", e) } }
         val pkg = c.packageName + if (Release.official(c.packageName)) "" else ", unofficial"
-        put("about.txt") { ("Droidmony ${Installer.version(c)} ($pkg), parts ${Installer.parts(c)}\nAndroid ${android.os.Build.VERSION.RELEASE} (${android.os.Build.VERSION.SDK_INT}), ${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}, ${android.os.Build.SOC_MODEL}, kernel ${android.system.Os.uname().release}\n\n" + Store.read(Record.file(base))).byteInputStream() }
+        val chip = Limits.chip.ifEmpty { android.os.Build.SOC_MODEL }
+        put("about.txt") { ("Droidmony ${Installer.version(c)} ($pkg), parts ${Installer.parts(c)}\nAndroid ${android.os.Build.VERSION.RELEASE} (${android.os.Build.VERSION.SDK_INT}), ${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}, $chip, kernel ${android.system.Os.uname().release}\n\n" + Store.read(Record.file(base))).byteInputStream() }
         val t = File.createTempFile("log", null, c.cacheDir); try { android(t); put("now/app.log") { t.inputStream() }
             if (up) { Store.process(c, d.id, "hilog -x").let { p -> t.outputStream().use { o -> val w = Thread { try { p.inputStream.copyTo(o) } catch (e: IOException) { } }; w.start(); if (!p.waitFor(20, TimeUnit.SECONDS)) p.destroyForcibly(); w.join(1000) } }; put("now/hilog.txt") { t.inputStream() } } } finally { t.delete() }
         for (i in 0..KEEP) for (n in files) File(folder(base, i), n).let { if (it.length() > 0 && !(i == 0 && n == "app.log")) put((if (i == 0) "now" else "before.$i") + "/$n") { it.inputStream() } }
+        File(Store.root(c, d.id), "data/log/mesa.log").let { if (it.length() > 0) put("now/mesa.log") { tail(it) } }
         for (f in crashes(base).take(100)) put("crashes/${f.name}") { f.inputStream() } } }
 }

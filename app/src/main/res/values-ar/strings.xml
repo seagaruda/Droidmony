@@ -569,6 +569,9 @@
     <string name="wide">عريض</string>
     <string name="widest">الأعرض</string>
     <string name="full_screen">ملء الشاشة</string>
+    <string name="display_size">حجم النصوص والرموز</string>
+    <string name="small">صغير</string>
+    <string name="large">كبير</string>
     <string name="also_beside_the_camera">وكذلك بجانب الكاميرا</string>
     <string name="camera_cutout">فتحة الكاميرا</string>
     <string name="cutout_auto">الهاتف</string>
@@ -581,6 +584,10 @@
     <string name="as_the_model">كما في الطراز</string>
     <string name="bright_parts_of_photos_and">إبراز الأجزاء المضيئة في الصور والفيديو (تجريبي)</string>
     <string name="keep_the_screen_on">إبقاء الشاشة مضاءة</string>
+    <string name="web_pages">صفحات الويب</string>
+    <string name="web_pages_note">للتجربة إذا بقيت صفحات الويب في HarmonyOS سوداء أو ظهرت بشكل خاطئ. يسري من التشغيل التالي.</string>
+    <string name="draw_with">الرسم بواسطة</string>
+    <string name="as_harmonyos_has_it">تلقائي</string>
     <string name="devices">الأجهزة</string>
     <string name="camera">الكاميرا</string>
     <string name="colours">الألوان</string>
@@ -598,6 +605,8 @@
     <string name="deeper">أعمق</string>
     <string name="parameters">المعاملات</string>
     <string name="the_original_of_a_changed">يُحتفظ بالأصل لأي ملف يتم تعديله</string>
+    <string name="mali_compatibility_mode">وضع التوافق مع Mali</string>
+    <string name="mali_compatibility_mode_note">فعّله فقط إذا لم يبدأ HarmonyOS أو توقفت الصورة. يسري من التشغيل التالي.</string>
     <string name="developer_mode">وضع المطوّر</string>
     <string name="from_the_next_start">من التشغيل التالي</string>
     <string name="huaweis_own_recovery_restart_factory">وضع recovery الخاص بـ HUAWEI: إعادة التشغيل، ضبط المصنع.</string>
@@ -722,6 +731,8 @@
         <item quantity="other">يبدأ خلال %1$s ثوانٍ</item>
     </plurals>
     <string name="harmonyos_could_not_be_started">تعذّر بدء HarmonyOS</string>
+    <string name="harmonyos_was_ended_twice">أُنهي HarmonyOS مرتين</string>
+    <string name="android_has_probably_ended_it">على الأرجح أنهى Android نظام HarmonyOS لأنه يشغّل برامج كثيرة، لذا لم يُبدأ مجددًا. ارفع «قيد العمليات» في إعدادات Droidmony ثم حاول مجددًا.</string>
     <string name="the_gpu_cannot_be_used">لا يستطيع HarmonyOS رسم شاشته، لأن مشغّل GPU لا يدعم معالج الرسوميات في الهاتف. قد يدعمه إصدار أحدث من Droidmony.</string>
     <!-- %1$s: maker and name of the chip -->
     <string name="the_gpu_driver_does_not">مشغّل GPU في Droidmony لا يدعم معالج الرسوميات في %1$s.</string>
@@ -771,6 +782,7 @@
     <string name="no_permissions_requested">لم تُطلب أذونات خاصة</string>
     <string name="grant_acl_permissions">منح أذونات ACL المعلنة</string>
     <string name="grant_acl_permissions_note">أوقفه لمنح الأذونات العادية فقط عندما يوقّع Droidmony هذه الحزمة.</string>
+    <string name="signed_by_droidmony_it_is_another">يعدّ HarmonyOS الحزمة التي يوقّعها Droidmony تطبيقًا آخر، ولا يمكنها تحديث تطبيق مثبّت بتوقيعه الأصلي.</string>
     <string name="too_many_entries_in_app">حزم كثيرة جدًا داخل أرشيف .app</string>
     <string name="send_from_browser">الإرسال من الكمبيوتر (LAN)</string>
     <string name="send_from_browser_note">ارفع ملفات .hap أو .hsp أو .app من متصفح على نفس شبكة Wi-Fi أو نقطة الاتصال</string>

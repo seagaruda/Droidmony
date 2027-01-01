@@ -9,6 +9,7 @@ done
 K='-----BEGIN [A-Z ]*PRIVATE'; F=$(git grep -lE -e "$K KEY-----"); [ -z "$F" ] || bad "a private key: $F"
 F=$(grep -rnE '^[ -]*uses: ' .github | grep -vE 'uses: (\./|[^ @]+@[0-9a-f]{40} # v)'); [ -z "$F" ] || bad "not named by commit: $F"
 F=$(git grep -nE '^(<<<<<<< |>>>>>>> )'); [ -z "$F" ] || bad "a merge that was not finished: $F"
+F=$(git grep -nE '\.(readNBytes|readAllBytes|skipNBytes|transferTo)\(' -- app/ shared/ | sed 's/Files\.readAllBytes(//g' | grep -E '\.(readNBytes|readAllBytes|skipNBytes|transferTo)\('); [ -z "$F" ] || bad "Android 13+ InputStream API (minSdk is 31): $F"
 python3 tools/texts.py || bad "the texts of the app are not in order (see above; docs/translating.md)"
 F=$(python3 tools/notes.py docs/notes/*.md) || bad "what is written about a release has not its form (docs/releasing.md): $F"
 [ $N = 0 ] && echo "nothing that does not belong here"; exit $N

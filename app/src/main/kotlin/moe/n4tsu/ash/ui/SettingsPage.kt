@@ -51,6 +51,9 @@ import kotlinx.coroutines.*
         Group(t(R.string.menu_over_harmonyos), t(R.string.if_three_fingers_already_do_settings)) {
             choice(R.drawable.ic_menu, t(R.string.open_it_with), listOf("swipe" to l.t(R.string.n_3_fingers), "button" to l.t(R.string.button), "both" to l.t(R.string.both)), s[Settings.MENU]) { Store.app(c, Settings.MENU, it); s = Store.app(c) } }
         Group { switch(R.drawable.ic_picture_in_picture, l.t(R.string.picture_in_picture), null, s.on(Settings.PIP)) { Store.app(c, Settings.PIP, if (it) "1" else "0"); s = Store.app(c) } }
+        Group(t(R.string.background), t(R.string.background_note)) {
+            switch(R.drawable.ic_layers, l.t(R.string.background_running), l.t(R.string.background_running_note), s.on(Settings.BG_RUN)) { Store.app(c, Settings.BG_RUN, if (it) "1" else "0"); s = Store.app(c); Running.notifyApp(c) }
+            switch(R.drawable.ic_volume_up, l.t(R.string.background_audio), l.t(R.string.background_audio_note), s.bgAudio, enabled = s.bgRun) { Store.app(c, Settings.BG_AUDIO, if (it) "1" else "0"); s = Store.app(c); Running.notifyApp(c) } }
         Group(t(R.string.storage)) { for (d in l.devices) info(outline(d.kind), d.name, sizes[d.id]?.let { Meter.size(it) } ?: "…"); info(R.drawable.ic_storage, l.t(R.string.free_in_android), Meter.size(l.free)); page(R.drawable.ic_folder, l.t(R.string.local_firmware_packages), l.t(R.string.local_firmware_packages_note)) { open("packages") } }
         Group(t(R.string.androids_permissions), t(R.string.location_is_only_for_the)) {
             tap(R.drawable.ic_battery_full, l.t(R.string.battery_limit), if (g.battery) l.t(R.string.no_limit) else l.t(R.string.limited_harmonyos_can_stop_with)) { Limits.openBattery(c) }

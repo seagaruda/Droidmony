@@ -2,13 +2,17 @@ package moe.n4tsu.ash
 
 import android.content.Context
 import droidmony.*
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
+import java.io.InputStream
 import java.util.concurrent.TimeUnit
 
 /** The devices as files: files/ID/root is a HarmonyOS, files/devices/ID.conf its settings. Used by the pages (process :home) and by the runtime's process. */
 object Store {
     @JvmStatic fun read(f: File): String = try { f.readText() } catch (e: IOException) { "" }
+    /** Reads up to [limit] bytes from [i]; InputStream.readNBytes requires Android 13 (API 33). */
+    fun readBytes(i: InputStream, limit: Int): ByteArray { val o = ByteArrayOutputStream(minOf(limit, 1 shl 14).coerceAtLeast(0)); val b = ByteArray(1 shl 14); while (o.size() < limit) { val n = i.read(b, 0, minOf(b.size, limit - o.size())); if (n < 0) break; o.write(b, 0, n) }; return o.toByteArray() }
 
     /** Whole or not at all: the other process may read at any moment. */
     @JvmStatic fun write(f: File, t: String) { f.parentFile?.mkdirs(); val n = File(f.path + ".new" + android.os.Process.myPid()); n.writeText(t); if (!n.renameTo(f)) throw IOException("$f") }
@@ -29,9 +33,17 @@ object Store {
 
     /** HarmonyOS' screen as it was when it was last seen (Main.java). */
     @JvmStatic fun picture(c: Context, id: String) = File(c.filesDir, "devices/$id.jpg")
+    private class Stamp<T>(val mtime: Long, val size: Long, val value: T)
     /** The firmware a container runs: "7.0.0.130 SP6". */
-    fun version(c: Context, d: Device): String = d.conf[Fleet.VERSION].ifEmpty { versions.getOrPut(d.id) { Regex("const\\.ohos\\.fullname\\s*=\\s*OpenHarmony-([0-9.]+)").find(read(File(root(c, d.id), "system/etc/param/ohos.para")))?.groupValues?.get(1) ?: "" } }
-    private val versions = java.util.concurrent.ConcurrentHashMap<String, String>()
+    fun version(c: Context, d: Device): String = d.conf[Fleet.VERSION].ifEmpty {
+        val f = File(root(c, d.id), "system/etc/param/ohos.para")
+        val m = f.lastModified(); val n = f.length()
+        if (n <= 0L) { versions.remove(d.id); "" }
+        else versions[d.id]?.takeIf { it.mtime == m && it.size == n }?.value
+            ?: (Regex("const\\.ohos\\.fullname\\s*=\\s*OpenHarmony-([0-9.]+)").find(read(f))?.groupValues?.get(1) ?: "")
+                .also { if (it.isNotEmpty()) versions[d.id] = Stamp(m, n, it) }
+    }
+    private val versions = java.util.concurrent.ConcurrentHashMap<String, Stamp<String>>()
 
     private fun appFile(c: Context) = File(c.filesDir, "devices/app")
     fun app(c: Context) = Settings(read(appFile(c)))
@@ -68,17 +80,25 @@ object Store {
         for (p in File("/proc").list() ?: return n) { if (!p[0].isDigit()) continue; val w = try { File("/proc/$p/cmdline").readText() } catch (e: IOException) { continue }; val id = Fleet.owner(w) ?: continue; n[id] = (n[id] ?: 0) + 1 }
         return n
     }
-    /** Ends what runs of one device, at once: the programs inside HarmonyOS and the runtime's own helper and init. */
-    @JvmStatic fun kill(id: String) { for (p in File("/proc").list() ?: return) { if (!p[0].isDigit()) continue; val w = try { File("/proc/$p/cmdline").readText() } catch (e: IOException) { continue }; if (Fleet.runtimeRoot(w)?.endsWith("/$id/root") == true) android.os.Process.killProcess(p.toInt()) } }
+    /** Ends what runs of one device, at once: the programs inside HarmonyOS and the runtime's own helper and init. Returns how many processes were signalled. */
+    @JvmStatic fun kill(id: String): Int { var n = 0; for (p in File("/proc").list() ?: return 0) { if (!p[0].isDigit()) continue; val w = try { File("/proc/$p/cmdline").readText() } catch (e: IOException) { continue }; if (Fleet.runtimeRoot(w)?.endsWith("/$id/root") == true) { android.os.Process.killProcess(p.toInt()); n++ } }; return n }
     /** Ends what still runs of one device and waits for it to be gone, so that no program of an earlier start is still there. */
-    @JvmStatic fun sweep(id: String) { for (i in 0 until 20) { kill(id); if (!running().containsKey(id)) return; Thread.sleep(50) } }
+    @JvmStatic fun sweep(id: String) { for (i in 0 until 20) { if (kill(id) == 0) return; Thread.sleep(50) } }
 
     // ---- commands inside a running HarmonyOS ----
     fun runtime(c: Context) = c.applicationInfo.nativeLibraryDir + "/libmsh.so"
-    private val tokens = HashMap<String, Long>()
+    private val tokens = java.util.concurrent.ConcurrentHashMap<String, Stamp<Long>>()
+    @JvmStatic fun forget(id: String) { versions.remove(id); tokens.remove(id) }
     /** What to put before the program: the runtime, and the root folder with the access token of HarmonyOS' own developer shell, without which bm and aa refuse. */
     fun prefix(c: Context, id: String): List<String> {
-        val t = tokens[id] ?: Params.token(read(File(root(c, id), "data/service/el0/access_token/nativetoken.json")))?.also { tokens[id] = it }
+        val f = File(root(c, id), "data/service/el0/access_token/nativetoken.json")
+        val m = f.lastModified(); val n = f.length()
+        val t = if (n > 0L) {
+            tokens[id]?.takeIf { it.mtime == m && it.size == n }?.value
+                ?: Params.token(read(f))?.also { tokens[id] = Stamp(m, n, it) }
+        } else {
+            tokens.remove(id); null
+        }
         return listOf(runtime(c), (if (t == null) "" else "T$t:") + root(c, id).path)
     }
     val environment = mapOf("PATH" to "/system/bin:/bin:/vendor/bin", "HOME" to "/data/local/tmp", "TERM" to "xterm-256color", "LANG" to "C.UTF-8")

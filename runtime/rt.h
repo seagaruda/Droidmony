@@ -15,5 +15,6 @@ static inline bool pre(const char*s,const char*p){ while(*p)if(*s++!=*p++)return
 void say(const char*f,...);                       // %s %d %x (64 bit)
 [[noreturn]] void die(const char*f,...);
 extern char root[256]; extern int rootlen; extern int trace; extern const char*prog; extern bool pac_trap;
+static inline u64 keep_sigs(){ return (1ul<<30)|(pac_trap?(1ul<<3):0ul); }
 extern "C" i64 rt_sys(u64*x);                     // x[0..18] of the caller; the answer goes to x0
 int install_filter(); void install_sigsys(); void install_sigill(); void lone_page();

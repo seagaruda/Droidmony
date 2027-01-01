@@ -36,7 +36,7 @@ class Live(private val c: Context) {
     /** Begins when Droidmony comes to the front: what was expected before that is long decided. */
     suspend fun watch() { val at = System.currentTimeMillis(); pending.entries.removeAll { it.value.first == Stage.PREPARE && at - it.value.second > 1500 }; var k = 0; while (true) { look(k++ % 10 == 0); delay(1000) } }
     suspend fun look(all: Boolean = true) {
-        val d = if (all || devices.isEmpty()) withContext(Dispatchers.IO) { Store.all(c).also { free = Installer.free(c) } } else devices
+        val d = if (all || devices.isEmpty()) withContext(Dispatchers.IO) { Store.all(c).also { free = Installer.free(c); Shelf.follow(c, it) } } else devices
         val r = withContext(Dispatchers.IO) { Store.running() }; val s = withContext(Dispatchers.IO) { r.keys.filter { Fleet.valid(it) }.associateWith { Store.watch(c, it); Store.state(c, it) } }
         val now = System.currentTimeMillis(); for ((id, p) in pending.toMap()) if (now - p.second > 15000 || p.first == Stage.PREPARE && s[id]?.stage.let { it != null && it != Stage.OFF } || p.first == Stage.STOPPING && id !in r) pending.remove(id)
         known = true; devices = d; running = r; states = s; for (x in d) if (s[x.id]?.stage == Stage.READY && x.conf[droidmony.Settings.APPS].isNotEmpty()) Installer.first(c, x.id, say); for ((id, x) in s) if (x.stage == Stage.READY || x.stage == Stage.PICTURE) past[id] = ((past[id] ?: emptyList()) + x.meter).takeLast(90)
@@ -64,5 +64,5 @@ class Live(private val c: Context) {
     /** One HarmonyOS at a time: the other one is switched off in order first. */
     suspend fun instead(id: String, menu: Boolean) { val o = other(id); if (o != null) { stop(o.id); withTimeoutOrNull(20000) { while (withContext(Dispatchers.IO) { Store.running().containsKey(o.id) }) delay(300) }; delay(700) }; start(id, menu) }
     /** For one that no longer answers: HarmonyOS' process ends without saving anything. */
-    suspend fun force(id: String) = withContext(Dispatchers.IO) { val me = c.packageName; for (p in java.io.File("/proc").list() ?: emptyArray()) if (p[0].isDigit() && Store.read(java.io.File("/proc/$p/cmdline")).substringBefore('\u0000') == me) android.os.Process.killProcess(p.toInt()); repeat(5) { Store.kill(id); delay(150) }; java.io.File(Store.folder(c, id), "run/state").delete(); pending.remove(id); look() }
+    suspend fun force(id: String) = withContext(Dispatchers.IO) { val me = c.packageName; for (p in java.io.File("/proc").list() ?: emptyArray()) if (p[0].isDigit() && Store.read(java.io.File("/proc/$p/cmdline")).substringBefore('\u0000') == me) android.os.Process.killProcess(p.toInt()); for (i in 0 until 5) { if (Store.kill(id) == 0) break; delay(150) }; java.io.File(Store.folder(c, id), "run/state").delete(); pending.remove(id); look() }
 }

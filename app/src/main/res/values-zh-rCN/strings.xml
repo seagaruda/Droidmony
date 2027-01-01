@@ -530,6 +530,9 @@
     <string name="wide">较大</string>
     <string name="widest">最大</string>
     <string name="full_screen">全屏</string>
+    <string name="display_size">文字和图标大小</string>
+    <string name="small">较小</string>
+    <string name="large">较大</string>
     <string name="also_beside_the_camera">摄像头开孔周围也用于显示</string>
     <string name="camera_cutout">屏幕挖孔</string>
     <string name="cutout_auto">跟随手机</string>
@@ -542,6 +545,10 @@
     <string name="as_the_model">机型默认</string>
     <string name="bright_parts_of_photos_and">以真实亮度显示照片和视频的高光部分（试验中）</string>
     <string name="keep_the_screen_on">保持屏幕常亮</string>
+    <string name="web_pages">网页</string>
+    <string name="web_pages_note">如果HarmonyOS中的网页一直黑屏或显示异常，可以试着更改。下次启动时生效。</string>
+    <string name="draw_with">绘制方式</string>
+    <string name="as_harmonyos_has_it">自动</string>
     <string name="pip_short">画中画</string>
     <string name="picture_in_picture">画中画</string>
     <string name="devices">相机、麦克风、音量</string>
@@ -560,6 +567,8 @@
     <string name="deeper">高级</string>
     <string name="parameters">系统参数</string>
     <string name="the_original_of_a_changed">修改过的文件会保留原件</string>
+    <string name="mali_compatibility_mode">Mali兼容模式</string>
+    <string name="mali_compatibility_mode_note">仅在HarmonyOS无法启动或画面停住时开启。下次启动时生效。</string>
     <string name="developer_mode">开发者模式</string>
     <string name="from_the_next_start">从下次启动起</string>
     <string name="huaweis_own_recovery_restart_factory">打开HUAWEI原装的恢复模式，可以重启或恢复出厂设置。</string>
@@ -605,6 +614,12 @@
     <string name="n_3_fingers">三指</string>
     <string name="button">按钮</string>
     <string name="both">两者</string>
+    <string name="background">后台</string>
+    <string name="background_note">仅作用于Droidmony应用本身。画中画窗口视为前台显示。</string>
+    <string name="background_running">允许后台运行</string>
+    <string name="background_running_note">切换到其他应用时保持前台服务运行，避免被系统暂停或结束</string>
+    <string name="background_audio">允许后台播放</string>
+    <string name="background_audio_note">应用退到后台时继续播放HarmonyOS声音</string>
     <string name="androids_permissions">Android权限</string>
     <string name="location_is_only_for_the">位置权限仅用于获取Wi-Fi名称。按照Android的规定，没有此权限就无法获取。</string>
     <string name="limited_harmonyos_can_stop_with">有限制。关闭屏幕后，HarmonyOS可能会停止</string>
@@ -673,6 +688,8 @@
         <item quantity="other">%1$s秒后开始</item>
     </plurals>
     <string name="harmonyos_could_not_be_started">无法启动HarmonyOS</string>
+    <string name="harmonyos_was_ended_twice">HarmonyOS连续两次被结束</string>
+    <string name="android_has_probably_ended_it">可能是因为进程数较多，Android结束了HarmonyOS，因此没有再次启动。请在Droidmony的设置中解除“进程数限制”，然后重试。</string>
     <string name="the_gpu_cannot_be_used">GPU驱动不支持手机的GPU，因此无法显示HarmonyOS的画面。新版Droidmony可能会支持。</string>
     <string name="the_gpu_driver_does_not">Droidmony自带的GPU驱动不支持%1$s的GPU。</string>
     <string name="a_needed_program_keeps_ending">HarmonyOS启动所需的程序异常退出，因此已停止启动。应用和数据仍完整保留。\n\n如果每次都这样，请在容器的“日志”页面保存全部日志，并在GitHub上报告。</string>
@@ -711,6 +728,7 @@
     <string name="no_permissions_requested">未请求额外权限</string>
     <string name="grant_acl_permissions">授予包内声明的 ACL 权限</string>
     <string name="grant_acl_permissions_note">关闭后，本机签名时仅授予普通权限。</string>
+    <string name="signed_by_droidmony_it_is_another">HarmonyOS会把由Droidmony签名的HAP视为另一个应用，因此无法更新已安装的原签名应用。</string>
     <string name="too_many_entries_in_app">.app 包内模块过多</string>
     <string name="skipped_modules_for_other_devices">已跳过其他设备的模块：%1$s</string>
     <string name="no_module_runs_on_this_device">这些包中没有适用于此设备（%1$s）的模块。</string>
@@ -728,6 +746,6 @@
     <string name="droidmony_in_harmonyos_there">已安装，点按即可打开</string>
     <string name="this_name_is_reserved">%1$s是Droidmony自身应用的名称</string>
     <string name="there_is_already_one">已存在同名项目</string>
-    <string name="sync_hotspot">同步个人热点开关（Shizuku）</string>
-    <string name="sync_hotspot_note">允许此容器开启和关闭 Android 的真实热点。名称、密码等沿用 Android 设置。关闭热点将断开已连接的设备。</string>
+    <string name="sync_hotspot">同步个人热点（Shizuku）</string>
+    <string name="sync_hotspot_note">允许此容器开关 Android 的真实热点，并在可用时查看已连接设备的名称、IP 地址和 MAC 地址。热点配置沿用 Android 设置。关闭热点将断开已连接的设备。</string>
 </resources>

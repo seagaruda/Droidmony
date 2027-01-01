@@ -43,16 +43,24 @@ public class PrivilegedService extends IPrivilegedService.Stub {
   @Override public void destroy() { System.exit(0); }
 
   @Override public int setWifiHotspot(boolean enabled) {
-    if (android.os.Build.VERSION.SDK_INT < droidmony.Hotspot.MIN_SDK || !isShell() || context == null) return -2;
-    if (android.os.Binder.getCallingUid() != context.getApplicationInfo().uid) return -2;
+    Context base = baseContext();
+    if (android.os.Build.VERSION.SDK_INT < droidmony.Hotspot.MIN_SDK || !isShell() || base == null || !isAllowedCaller()) return -2;
     long token = android.os.Binder.clearCallingIdentity();
-    try { return HotspotControl.set(context, enabled); }
+    try { return HotspotControl.set(base, enabled); }
+    finally { android.os.Binder.restoreCallingIdentity(token); }
+  }
+
+  @Override public boolean watchHotspotClients(android.os.ResultReceiver receiver) {
+    Context base = baseContext();
+    if (android.os.Build.VERSION.SDK_INT < droidmony.Hotspot.MIN_SDK || !isShell() || base == null || !isAllowedCaller()) return false;
+    long token = android.os.Binder.clearCallingIdentity();
+    try { return HotspotControl.watch(base, receiver); }
     finally { android.os.Binder.restoreCallingIdentity(token); }
   }
 
   private boolean isShell() { return Os.getuid() == 2000; }
 
-  private Context opContext() {
+  private Context baseContext() {
     Context base = this.context;
     if (base == null) {
       try {
@@ -62,6 +70,23 @@ public class PrivilegedService extends IPrivilegedService.Stub {
         Log.w(TAG, "currentApplication: " + t);
       }
     }
+    return base;
+  }
+
+  private boolean isAllowedCaller() {
+    Context base = baseContext();
+    if (base == null) return false;
+    int calling = android.os.Binder.getCallingUid();
+    if (this.context != null) return calling == this.context.getApplicationInfo().uid;
+    try {
+      return calling == base.getPackageManager().getPackageUid("moe.n4tsu.ash", 0);
+    } catch (Throwable t) {
+      return calling == base.getApplicationInfo().uid;
+    }
+  }
+
+  private Context opContext() {
+    Context base = baseContext();
     if (base == null) return null;
     // Only map UID 2000 -> com.android.shell. UID 0 (root) does NOT own "android" (UID 1000) and uses cmd wifi / IWifiManager("root").
     if (isShell()) {
@@ -284,7 +309,7 @@ public class PrivilegedService extends IPrivilegedService.Stub {
     return null;
   }
 
-  @Override public boolean isWifiEnabled() {
+  private boolean wifiEnabled() {
     try {
       WifiManager wm = wifi();
       if (wm != null) return wm.isWifiEnabled();
@@ -295,8 +320,12 @@ public class PrivilegedService extends IPrivilegedService.Stub {
     return out != null && out.contains("Wifi is enabled");
   }
 
+  @Override public boolean isWifiEnabled() {
+    return isAllowedCaller() && wifiEnabled();
+  }
+
   @Override public boolean startWifiScan() {
-    if (!isWifiEnabled()) return false;
+    if (!isAllowedCaller() || !wifiEnabled()) return false;
     if (isShell()) {
       try {
         WifiManager wm = wifi();
@@ -309,7 +338,7 @@ public class PrivilegedService extends IPrivilegedService.Stub {
   }
 
   @Override public String getWifiScanResults() {
-    if (!isWifiEnabled()) return "";
+    if (!isAllowedCaller() || !wifiEnabled()) return "";
     if (isShell()) {
       try {
         WifiManager wm = wifi();
@@ -351,8 +380,9 @@ public class PrivilegedService extends IPrivilegedService.Stub {
   }
 
   @Override public String getConnectedWifi() {
+    if (!isAllowedCaller()) return "";
     if (isShell()) {
-      if (!isWifiEnabled()) return "";
+      if (!wifiEnabled()) return "";
       try {
         WifiManager wm = wifi();
         if (wm != null) {
@@ -416,7 +446,7 @@ public class PrivilegedService extends IPrivilegedService.Stub {
   }
 
   @Override public int connectSavedWifi(String ssid, String bssid) {
-    if (ssid == null || ssid.isEmpty() || !isWifiEnabled()) return -1;
+    if (!isAllowedCaller() || ssid == null || ssid.isEmpty() || !wifiEnabled()) return -1;
     if (isShell()) {
       try {
         WifiManager wm = wifi();
@@ -473,7 +503,7 @@ public class PrivilegedService extends IPrivilegedService.Stub {
   }
 
   @Override public int connectWifi(String ssid, String bssid, int sec, String pass) {
-    if (ssid == null || ssid.isEmpty() || !isWifiEnabled()) return -1;
+    if (!isAllowedCaller() || ssid == null || ssid.isEmpty() || !wifiEnabled()) return -1;
     String p = pass == null ? "" : pass;
     if (!WifiScan.INSTANCE.validSecret(sec, p)) return -1;
     boolean rawHexPsk = sec == 2 && WifiScan.INSTANCE.isRawHexPsk(p);

@@ -18,7 +18,7 @@ object Updates {
     /** The releases newer than this app, the newest first. Not on the main thread; throws if GitHub cannot be asked. */
     fun ask(c: Context): List<Release> { val u = URL(Release.ASK).openConnection() as HttpURLConnection
         try { u.connectTimeout = 10000; u.readTimeout = 15000; u.setRequestProperty("Accept", "application/vnd.github+json"); u.setRequestProperty("User-Agent", "Droidmony"); if (kept(c).isFile) Store.read(mark(c)).takeIf { it.isNotEmpty() }?.let { u.setRequestProperty("If-None-Match", it) }
-            val t = when (val k = u.responseCode) { 304 -> Store.read(kept(c)); 200 -> { val b = u.inputStream.use { i -> val o = java.io.ByteArrayOutputStream(); val x = ByteArray(1 shl 14); while (true) { val n = i.read(x); if (n < 0) break; o.write(x, 0, n); if (o.size() > 4 shl 20) throw IOException("GitHub: too long an answer") }; o.toString("UTF-8") }; Release.list(b); Store.write(kept(c), b); Store.write(mark(c), u.getHeaderField("ETag") ?: ""); b }; else -> throw IOException("GitHub: $k") }
+            val t = when (val k = u.responseCode) { 304 -> Store.read(kept(c)); 200 -> { val raw = u.inputStream.use { Store.readBytes(it, (4 shl 20) + 1) }; if (raw.size > 4 shl 20) throw IOException("GitHub: too long an answer"); val b = raw.decodeToString(); Release.list(b); Store.write(kept(c), b); Store.write(mark(c), u.getHeaderField("ETag") ?: ""); b }; else -> throw IOException("GitHub: $k") }
             return Release.newer(t, here(c)) } finally { u.disconnect() } }
     /** What the last answer said, without asking again. */
     fun known(c: Context): List<Release> = try { Release.list(Store.read(kept(c))) } catch (e: Exception) { emptyList() }
@@ -28,7 +28,7 @@ object Updates {
     /** Asks GitHub for the list; throws if there is none that can be used. */
     fun askPreload(c: Context): Preload { val u = URL(Preload.ASK).openConnection() as HttpURLConnection
         try { u.connectTimeout = 10000; u.readTimeout = 15000; u.setRequestProperty("User-Agent", "Droidmony"); if (u.responseCode != 200) throw IOException("GitHub: ${u.responseCode}")
-            val b = u.inputStream.use { it.readNBytes(4 shl 20) }.decodeToString(); try { Preload(b) } catch (e: RuntimeException) { throw IOException("the list on GitHub: ${e.message}") }; Store.write(File(c.filesDir, "preload.json"), b); return preload(c) } finally { u.disconnect() } }
+            val raw = u.inputStream.use { Store.readBytes(it, (4 shl 20) + 1) }; if (raw.size > 4 shl 20) throw IOException("GitHub: too long an answer"); val b = raw.decodeToString(); try { Preload(b) } catch (e: RuntimeException) { throw IOException("the list on GitHub: ${e.message}") }; Store.write(File(c.filesDir, "preload.json"), b); return preload(c) } finally { u.disconnect() } }
 
     fun language(c: Context): String = c.resources.configuration.locales[0].language
     /** Tells of a version once. A tap opens the same text in the app. */

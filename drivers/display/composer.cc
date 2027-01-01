@@ -18,7 +18,7 @@ typedef void(*vblank_t)(u32,u64,void*); typedef void(*hot_t)(u32,bool,void*); ty
 struct Given { int fd; u64 seq,at; };
 struct Ticket { u64 seq=0; int fd=-1; msh_gpu::FenceCopies copies; };
 struct Disp { u32 id=0; Ctx*c=nullptr; int SW=3120,SH=2080,HZ=60,DPI=264; pthread_mutex_t M=PTHREAD_MUTEX_INITIALIZER; pthread_cond_t CV=PTHREAD_COND_INITIALIZER; bool started=false,pipelined=false;
-  Layer L[65]; NB fb; int fbfence=-1; bool hasfb=false,use_layer=false; u32 shown=0,nstack=0,stack[MAXL]; u32 power=0,light=255; Frame Qf[16]; u32 qh=0,qt=0; bool vson=false; u64 frames=0,sig=0; Given given[256]; u32 gh=0,gt=0;
+  Layer L[65]; NB fb; int fbfence=-1; bool hasfb=false,use_layer=false; u32 shown=0,nstack=0,stack[MAXL]; u32 power=0,light=255; Frame Qf[16]; u32 qh=0,qt=0; bool vson=false; u64 frames=0,sig=0; Given given[256]; u32 gh=0,gt=0; u64 late=0;
   msh_gpu::Present present, issued; Ticket tickets[16]; };
 // The window manager of a phone that folds knows its inner screen as 0 and its outer one as 5 (OpenHarmony: fold_screen_base_policy.cpp).
 enum { OUTER=5 }; static Ctx X1; [[clang::no_destroy]] static Disp Ds[2];
@@ -32,8 +32,11 @@ struct SyncInfo { char name[32]; int status; u32 flags,n,pad; u64 p; };
 static int mark(u64 seq){ return 33+(int)(seq%30); }
 static bool is_fence(int fd,u64 seq,int*status){ SyncInfo i; memset(&i,0,sizeof i); if(ioctl(fd,_IOWR('>',4,SyncInfo),&i)||fcntl(fd,11)!=mark(seq))return false; *status=i.status; return true; }
 static void reap(Disp&D){ while(D.gt!=D.gh){ Given&g=D.given[D.gt&255]; int st=0; if(D.gh-D.gt<250&&g.at+16>D.frames)return; if(is_fence(g.fd,g.seq,&st)){ if(!st&&D.gh-D.gt<250)return; close(g.fd); } D.gt++; } }
+// Without a fence (-1) the service takes the buffer for free and draws into it. When none could be made for a picture that is not shown yet, the wait is here; once for each picture, and not for ever.
+static void wait_shown(Disp&D,u64 seq){ if(D.late==seq)return; static u32 said; if(said++<20)LOG(6,"no fence for picture %{public}llu: %{public}d",(unsigned long long)seq,errno);
+  for(int i=0;i<200;i++){ if(__atomic_load_n(&D.c->done,__ATOMIC_ACQUIRE)>=seq)return; pthread_mutex_unlock(&D.M); usleep(1000); pthread_mutex_lock(&D.M); } D.late=seq; }
 static int hand(Disp&D,u64 seq){ reap(D);
-  int fd=seq_fd(*D.c,seq); if(fd<0)return fd;
+  int fd=seq_fd(*D.c,seq); if(fd==NO_FENCE)wait_shown(D,seq); if(fd<0)return -1;
   fcntl(fd,10,mark(seq));
   D.given[D.gh++&255]={fd,seq,D.frames}; return fd; } // D.M is held
 // The Android app shows the buffers themselves; the fences of the drawings go with them, nobody waits here. Its answers: a beat for every refresh and the number of the latest frame on the screen.

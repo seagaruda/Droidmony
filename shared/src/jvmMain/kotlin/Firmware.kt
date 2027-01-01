@@ -216,8 +216,7 @@ object Firmware {
         val pack = try {
             sink.openRead().use { look(it) }
         } catch (e: IOException) {
-            metaFile.delete()
-            sink.abort()
+            try { sink.abort() } finally { metaFile.delete() }
             throw e
         }
         sink.commit()
@@ -306,8 +305,19 @@ object Firmware {
     /** Lays what the archive has below `top` over a folder. Each file is finished before it takes the place of the old one, which a running program may still use. `where`: other places for some of them, or none. */
     fun lay(i: InputStream, top: String, root: File, where: (String) -> File? = { below(root, it) }) = walk(i) { e, body -> val f = if (e.name.startsWith("$top/") && e.name.length > top.length + 1) where(e.name.substring(top.length + 1).trimEnd('/')) else null
         if (f != null) when (e.kind) { '5' -> f.mkdirs(); '2' -> link(f, e.link); '0', '\u0000' -> put(f, e.run) { body.copyTo(it) } } }
-    private fun put(f: File, run: Boolean, from: (OutputStream) -> Unit) { val n = File(f.path + ".msh-new"); try { n.outputStream().use(from); if (run) n.setExecutable(true, false); java.nio.file.Files.move(n.toPath(), f.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING, java.nio.file.StandardCopyOption.ATOMIC_MOVE) } finally { n.delete() } }
+    private fun put(f: File, run: Boolean, from: (OutputStream) -> Unit) { val n = File(f.path + ".msh-new"); try { n.outputStream().use { out -> from(out); out.fd.sync() }; if (run) n.setExecutable(true, false); java.nio.file.Files.move(n.toPath(), f.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING, java.nio.file.StandardCopyOption.ATOMIC_MOVE) } finally { n.delete() } }
     private fun there(f: File) = f.isFile || java.nio.file.Files.isSymbolicLink(f.toPath())
+
+    private fun laid(list: File): Set<String> {
+        if (!list.isFile) return emptySet()
+        val was = list.readLines().filter { it.isNotEmpty() }.toSet()
+        // Check the old list before moving or hashing anything. A hard reset can leave
+        // an otherwise correctly sized file full of NUL bytes.
+        if (was.any { p -> p.any { it < ' ' || it == '\uFFFD' } ||
+                p.split('/').any { it.isEmpty() || it == "." || it == ".." } })
+            throw IOException("Damaged container file list (laid)")
+        return was
+    }
 
     /**
      * Puts Droidmony's files into a container, and changes those of the firmware that need it: when it is made (`first`) and again whenever the app brings others. `laid` lists them. What they cover, and what is changed, is put aside in `original` before,
@@ -315,7 +325,7 @@ object Firmware {
      * Folders that are links to another container's are left to that one.
      */
     fun overlay(dir: File, kind: String, edited: File?, first: Boolean, ear: Upgrade.Ear = Upgrade.Ear { _, _, _ -> }, mine: () -> InputStream) {
-        val root = File(dir, "root"); val list = File(dir, "laid"); val aside = File(dir, "original"); val tops = listOf("root", if (kind == "pc") "pc" else "phone") /* a tablet gets the phone's */; val was = if (list.isFile) list.readLines().filter { it.isNotEmpty() }.toSet() else emptySet(); val sure = first || list.isFile // else it is not known which files are the firmware's
+        val root = File(dir, "root"); val list = File(dir, "laid"); val aside = File(dir, "original"); val tops = listOf("root", if (kind == "pc") "pc" else "phone") /* a tablet gets the phone's */; val was = laid(list); val sure = first || list.isFile // else it is not known which files are the firmware's
         fun way(p: String): File? { val w = p.split('/'); var f = root; for (x in w.dropLast(1)) { f = File(f, x); if (java.nio.file.Files.isSymbolicLink(f.toPath())) return null }; val e = edited?.let { File(it, p) }; return if (e != null && e.isFile) e else below(root, p) }
         fun away(p: String, copy: Boolean) { val o = File(aside, p); val f = way(p) ?: return; if (there(o) || !there(f)) return; o.parentFile.mkdirs(); if (copy || !f.path.startsWith(root.path + "/")) put(o, f.canExecute()) { x -> f.inputStream().use { it.copyTo(x) } } else java.nio.file.Files.move(f.toPath(), o.toPath()) }
         fun save(l: Set<String>) { put(list, false) { o -> o.write(l.sorted().joinToString("") { "$it\n" }.toByteArray()) } }
@@ -382,7 +392,7 @@ object Firmware {
     /** The sums of what Droidmony has laid into a container or changed in it, by path. Where the user has a version of their own, Droidmony's is meant (`edited`); what belongs to another container is left out. */
     fun sums(dir: File, edited: File?): Map<String, String> { val root = File(dir, "root"); val r = java.util.TreeMap<String, String>()
         fun sum(f: File): String? { val m = MessageDigest.getInstance("SHA-256"); if (java.nio.file.Files.isSymbolicLink(f.toPath())) m.update(java.nio.file.Files.readSymbolicLink(f.toPath()).toString().toByteArray()) else if (f.isFile) f.inputStream().use { i -> val b = ByteArray(1 shl 16); while (true) { val k = i.read(b); if (k < 0) break; m.update(b, 0, k) } } else return null; return m.digest().joinToString("") { "%02x".format(it) } }
-        for (p in File(dir, "laid").readLines().filter { it.isNotEmpty() } + altered) { var f = root; if (p.split('/').dropLast(1).any { x -> f = File(f, x); java.nio.file.Files.isSymbolicLink(f.toPath()) }) continue; sum(edited?.let { File(it, p) }?.takeIf { it.isFile } ?: File(root, p))?.let { r[p] = it } }
+        for (p in laid(File(dir, "laid")) + altered) { var f = root; if (p.split('/').dropLast(1).any { x -> f = File(f, x); java.nio.file.Files.isSymbolicLink(f.toPath()) }) continue; sum(edited?.let { File(it, p) }?.takeIf { it.isFile } ?: File(root, p))?.let { r[p] = it } }
         File(dir, "recovery").walk().filter { it.isFile && it.name.startsWith("libmsh") }.forEach { f -> sum(f)?.let { r["recovery/" + f.relativeTo(File(dir, "recovery")).path] = it } }; return r }
     /** The firmware's files that overlay() changes. */
     private val altered = listOf("system/lib/ld-musl-aarch64.so.1", "vendor/etc/audio/audio_policy_config.xml", "system/etc/init/resource_schedule_service.cfg")

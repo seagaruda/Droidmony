@@ -29,7 +29,9 @@ static i64_ ns(){ timespec t; clock_gettime(CLOCK_MONOTONIC,&t); return t.tv_sec
 // ---- the look ----
 // Droidmony writes camera.look (17 x 17 x 17 colours, droidmony/Look.kt); no file: the camera is switched off. A look moves brightness by brightness and colour by colour and brightness.
 // In and out as YUV: in BT.601 with all 256 steps (Camera2), out BT.709 with 16..235 (what HarmonyOS' drawing and film expect).
-struct Table { bool there; i64_ stamp; u8 y[256]; signed char c[17][128*128][2]; }; static Table*T; static pthread_mutex_t tl=PTHREAD_MUTEX_INITIALIZER; static char look[256];
+#include "camera_yuv.h"
+static pthread_rwlock_t readers=PTHREAD_RWLOCK_INITIALIZER;
+static Table*T; static pthread_mutex_t tl=PTHREAD_MUTEX_INITIALIZER; static char look[256];
 static int lies=-1,lay0=-1; static bool folds,tablet; // degrees Android has turned the screen by; -1: HarmonyOS for phones, which turns by itself; -2: HarmonyOS for folding phones on one that does not fold, which lies on its side (90) when unfolded; -3: the same, but it stands when unfolded. folds: HarmonyOS is one for folding phones. tablet: HarmonyOS for one, which takes its cameras for built in upright and turns their picture by a quarter, as it lies on its side
 static bool over(){ return folds?lies==270:lay0>=0&&lies>=0&&lies!=lay0; }
 extern "C" __attribute__((visibility("default"))) void Java_moe_n4tsu_ash_Main_lies(JNIEnv*,jclass,jint a,jboolean t){ tablet=t; lies=a; }
@@ -38,20 +40,39 @@ extern "C" __attribute__((visibility("default"))) void Java_moe_n4tsu_ash_Main_c
 static int torch_set(int cam,float level){ if(!jvm||!main_cls||!torch_mid)return -1; JNIEnv*e=nullptr; bool att=false; jint st=jvm->GetEnv((void**)&e,JNI_VERSION_1_6); if(st==JNI_EDETACHED){ if(jvm->AttachCurrentThread(&e,nullptr)||!e)return -1; att=true; } else if(st!=JNI_OK||!e)return -1; int r=(int)e->CallStaticIntMethod(main_cls,torch_mid,(jint)cam,(jfloat)level); if(e->ExceptionCheck()){ e->ExceptionClear(); r=-1; } if(att)jvm->DetachCurrentThread(); return r; }
 static float cl(float v){ return v<0?0:v>1?1:v; }
 static void through(const u8*t,float*c){ float p[3]; int i[3]; for(int k=0;k<3;k++){ p[k]=cl(c[k])*16; i[k]=(int)p[k]; if(i[k]>15)i[k]=15; p[k]-=(float)i[k]; } for(int k=0;k<3;k++){ float v=0; for(int n=0;n<8;n++){ int r=i[0]+(n&1),g=i[1]+(n>>1&1),b=i[2]+(n>>2); v+=t[4*((b*17+g)*17+r)+k]*((n&1)?p[0]:1-p[0])*((n&2)?p[1]:1-p[1])*((n&4)?p[2]:1-p[2]); } c[k]=v/255; } }
-static bool table(){ struct stat q; if(stat(look,&q)||q.st_size<17*17*17*4)return false; i64_ stamp=q.st_mtim.tv_sec*1000000000ll+q.st_mtim.tv_nsec; pthread_mutex_lock(&tl); if(T&&T->stamp==stamp){ pthread_mutex_unlock(&tl); return true; } u8*t=(u8*)malloc(17*17*17*4); FILE*f=fopen(look,"rb"); bool ok=f&&fread(t,17*17*17*4,1,f)==1; if(f)fclose(f);
+static bool table(){ struct stat q; if(stat(look,&q)||q.st_size<17*17*17*4)return false; i64_ stamp=q.st_mtim.tv_sec*1000000000ll+q.st_mtim.tv_nsec; pthread_mutex_lock(&tl); if(T&&T->stamp==stamp){ pthread_mutex_unlock(&tl); return true; } u8*t=(u8*)malloc(17*17*17*4); FILE*f=fopen(look,"rb"); bool ok=t&&f&&fread(t,17*17*17*4,1,f)==1; if(f)fclose(f);
   if(ok){ static Table two[2]; Table*n=T==two?two+1:two; for(int y=0;y<256;y++){ float c[3]={y/255.f,y/255.f,y/255.f}; through(t,c); n->y[y]=(u8)(16.5f+219*cl(.2126f*c[0]+.7152f*c[1]+.0722f*c[2])); }
     for(int l=0;l<17;l++)for(int v=0;v<128;v++)for(int u=0;u<128;u++){ float Y=l/16.f,U=(2*u-127.5f)/255,V=(2*v-127.5f)/255; float c[3]={Y+1.402f*V,Y-.344136f*U-.714136f*V,Y+1.772f*U}; through(t,c); float o=.2126f*c[0]+.7152f*c[1]+.0722f*c[2]; float uo=(c[2]-o)/1.8556f*224+128,vo=(c[0]-o)/1.5748f*224+128; float du=uo-(2*u+.5f),dv=vo-(2*v+.5f); auto s=[](float d){ return (signed char)(d<-127?-127:d>127?127:d<0?d-.5f:d+.5f); }; n->c[l][v*128+u][0]=s(du); n->c[l][v*128+u][1]=s(dv); }
-    n->stamp=stamp; n->there=true; T=n; LOG("camera look read"); }
+    n->stamp=stamp; n->there=true;
+    pthread_rwlock_wrlock(&readers);
+    T=n;
+    pthread_rwlock_unlock(&readers); LOG("camera look read"); }
   free(t); pthread_mutex_unlock(&tl); return ok; }
-struct Yuv { const u8*y,*u,*v; int ys,cs,step,w,h; };
-static inline u8 b8(int v){ return (u8)(v<0?0:v>255?255:v); }
-// the look over rows [a,b) (even), into NV21
-static void lay(const Yuv&s,u8*oy,u8*oc,int st,int a,int b){ const Table&t=*T; uint8x16x4_t k[4]; for(int i=0;i<4;i++)k[i]=vld1q_u8_x4(t.y+64*i); const uint8x16_t c64=vdupq_n_u8(64);
-  for(int y=a;y<b;y++){ const u8*p=s.y+(size_t)y*s.ys; u8*o=oy+(size_t)y*st; int x=0; for(;x+16<=s.w;x+=16){ uint8x16_t v=vld1q_u8(p+x); uint8x16_t r=vqtbl4q_u8(k[0],v); v=vsubq_u8(v,c64); r=vqtbx4q_u8(r,k[1],v); v=vsubq_u8(v,c64); r=vqtbx4q_u8(r,k[2],v); v=vsubq_u8(v,c64); r=vqtbx4q_u8(r,k[3],v); vst1q_u8(o+x,r); } for(;x<s.w;x++)o[x]=t.y[p[x]]; }
-  for(int y=a/2;y<b/2;y++){ const u8*p=s.y+(size_t)(2*y)*s.ys,*q=p+s.ys,*U=s.u+(size_t)y*s.cs,*V=s.v+(size_t)y*s.cs; u8*o=oc+(size_t)y*st; for(int x=0;x<s.w;x+=2){ int l=(p[x]+p[x+1]+q[x]+q[x+1]+2)>>2,u=U[x/2*s.step],v=V[x/2*s.step],i=l>>4,f=l&15,j=(v>>1)*128+(u>>1); const signed char*A=t.c[i][j],*B=t.c[i+1][j]; o[x]=b8(v+((A[1]*(16-f)+B[1]*f+8)>>4)); o[x+1]=b8(u+((A[0]*(16-f)+B[0]*f+8)>>4)); } } }
-struct Part { Yuv s; u8*y,*c; int st,a,b; pthread_t t; };
-static void lay_all(const Yuv&s,u8*y,u8*c,int st){ enum{ N=4 }; Part p[N]; int h=s.h&~1; for(int i=0;i<N;i++){ p[i]={s,y,c,st,(h*i/N)&~1,i==N-1?h:(h*(i+1)/N)&~1,0}; if(i)pthread_create(&p[i].t,nullptr,[](void*q)->void*{ Part*p=(Part*)q; lay(p->s,p->y,p->c,p->st,p->a,p->b); return nullptr; },&p[i]); } lay(p[0].s,y,c,st,p[0].a,p[0].b); for(int i=1;i<N;i++)pthread_join(p[i].t,nullptr); }
-static bool planes(AImage*i,Yuv&s){ int n,cs2,st2; int32_t w,h; u8*y,*u,*v; if(AImage_getWidth(i,&w)||AImage_getHeight(i,&h)||AImage_getPlaneData(i,0,&y,&n)||AImage_getPlaneData(i,1,&u,&n)||AImage_getPlaneData(i,2,&v,&n)||AImage_getPlaneRowStride(i,0,&s.ys)||AImage_getPlaneRowStride(i,1,&cs2)||AImage_getPlanePixelStride(i,1,&st2))return false; s.y=y; s.u=u; s.v=v; s.w=w; s.h=h; s.cs=cs2; s.step=st2; return true; }
+static bool planes(AImage* image,Yuv& s){
+  int ny,nu,nv,ys,cs,cs2,step,step2,yStep;
+  int32_t w,h;
+  u8 *y,*u,*v;
+  if(AImage_getWidth(image,&w) || AImage_getHeight(image,&h) ||
+      AImage_getPlaneData(image,0,&y,&ny) || AImage_getPlaneData(image,1,&u,&nu) ||
+      AImage_getPlaneData(image,2,&v,&nv) ||
+      AImage_getPlaneRowStride(image,0,&ys) || AImage_getPlaneRowStride(image,1,&cs) ||
+      AImage_getPlaneRowStride(image,2,&cs2) ||
+      AImage_getPlanePixelStride(image,0,&yStep) || AImage_getPlanePixelStride(image,1,&step) ||
+      AImage_getPlanePixelStride(image,2,&step2))return false;
+  if(yStep!=1 || step!=step2 || cs!=cs2)return false;
+  s={y,u,v,ys,cs,step,w,h};
+  return camera_planes(s,ny,nu,nv);
+}
+
+// The preview and photo callbacks can overlap a change of look. Let
+// readers finish with the old table before its storage can be reused.
+static void convert(const Yuv& s,u8* out,int st,bool parallel) {
+  pthread_rwlock_rdlock(&readers);
+  u8* chroma=out+(size_t)st*s.h;
+  if(parallel)lay_all(*T,s,out,chroma,st);
+  else lay(*T,s,out,chroma,st,0,s.h);
+  pthread_rwlock_unlock(&readers);
+}
 // ---- the cameras ----
 static ACameraManager*mgr(){ static ACameraManager*m=ACameraManager_create(); return m; }
 static bool get(ACameraMetadata*m,u32 tag,ACameraMetadata_const_entry&e){ return ACameraMetadata_getConstEntry(m,tag,&e)==ACAMERA_OK&&e.count>0; }
@@ -80,10 +101,8 @@ static void wake(CShm*m){ __atomic_add_fetch(&m->tick,1,__ATOMIC_RELEASE); sysca
 static void gone(void*p,ACameraDevice*){ Cam*c=(Cam*)p; LOG("camera taken away"); if(c->m){ __atomic_store_n(&c->m->dead,1,__ATOMIC_RELEASE); wake(c->m); } }
 static void broken(void*p,ACameraDevice*,int e){ LOG("camera error %d",e); gone(p,nullptr); }
 static void none(void*,ACameraCaptureSession*){}
-// HarmonyOS for computers lies on its side and never turns: the camera's direction is told as seen from how the phone lay when it asked, and when it lies the other way round since, every picture is turned by half
-static void half(u8*y,int w,int h,int st){ auto turn=[&](auto*a,int n,int rows,int step){ for(int i=0,j=rows-1;i<=j;i++,j--){ auto*p=a+(size_t)i*step,*q=a+(size_t)j*step; if(i==j){ for(int k=0;k<n/2;k++){ auto t=p[k]; p[k]=p[n-1-k]; p[n-1-k]=t; } break; } for(int k=0;k<n;k++){ auto t=p[k]; p[k]=q[n-1-k]; q[n-1-k]=t; } } }; turn(y,w,h,st); turn((uint16_t*)(y+(size_t)st*h),w/2,h/2,st/2); }
 static void frame(void*p,AImageReader*r){ Cam*c=(Cam*)p; AImage*i=nullptr; if(AImageReader_acquireLatestImage(r,&i)||!i)return; CShm*m=c->m; Yuv s; if(!(++c->frames%30))table(); int k=-1; u32 now=m->newest; for(int j=0;j<C_FRAMES;j++)if((u32)j!=now&&!__atomic_load_n(&m->f[j].busy,__ATOMIC_SEQ_CST)){ k=j; break; }
-  if(k>=0&&planes(i,s)&&s.w==(int)m->w&&s.h==(int)m->h){ __atomic_add_fetch(&m->f[k].seq,1,__ATOMIC_SEQ_CST); if(__atomic_load_n(&m->f[k].busy,__ATOMIC_SEQ_CST)){ __atomic_add_fetch(&m->f[k].seq,1,__ATOMIC_SEQ_CST); } else { u8*o=(u8*)m+C_HEAD+(size_t)m->frame*k; i64_ t0=ns(); lay(s,o,o+(size_t)m->stride*m->h,(int)m->stride,0,s.h&~1); if(over())half(o,s.w,s.h,(int)m->stride); m->f[k].time=t0; __atomic_add_fetch(&m->f[k].seq,1,__ATOMIC_SEQ_CST); __atomic_store_n(&m->newest,(u32)k,__ATOMIC_RELEASE); wake(m); if(c->frames==1||c->frames%600==0)LOG("camera picture %d: %dx%d, look took %.1f ms",c->frames,s.w,s.h,(double)(ns()-t0)/1e6); } }
+  if(k>=0&&planes(i,s)&&s.w==(int)m->w&&s.h==(int)m->h){ __atomic_add_fetch(&m->f[k].seq,1,__ATOMIC_SEQ_CST); if(__atomic_load_n(&m->f[k].busy,__ATOMIC_SEQ_CST)){ __atomic_add_fetch(&m->f[k].seq,1,__ATOMIC_SEQ_CST); } else { u8*o=(u8*)m+C_HEAD+(size_t)m->frame*k; i64_ t0=ns(); convert(s,o,(int)m->stride,false); if(over())half(o,s.w,s.h,(int)m->stride); m->f[k].time=t0; __atomic_add_fetch(&m->f[k].seq,1,__ATOMIC_SEQ_CST); __atomic_store_n(&m->newest,(u32)k,__ATOMIC_RELEASE); wake(m); if(c->frames==1||c->frames%600==0)LOG("camera picture %d: %dx%d, look took %.1f ms",c->frames,s.w,s.h,(double)(ns()-t0)/1e6); } }
   AImage_delete(i); }
 // ---- photos ----
 // How a photo was taken comes on a way of its own, before the picture or after it. The angle of view is that of the camera's main lens at zoom 1, whichever lens is in use
@@ -103,14 +122,13 @@ static void develop(Cam*c){ CShm*m=c->m; i64_ t0=ns(); u32 id=c->shot; int err=1
   if(n>1&&!(s.h&1)&&(nv=(u8*)malloc(all))){ int best=0; long top=-1; for(int i=0;i<n&&i<4;i++)if(long k=clear(c->pile[i],s.w,s.h,st);k>top){ top=k; best=i; } merge::Pic p[merge::MOST]; for(int i=0;i<n;i++){ u8*q=c->pile[i==0?best:i==best?0:i]; p[i]={q,q+(size_t)st*s.h}; } if(!merge::photo(p,n,st,s.h,nv,nv+(size_t)st*s.h,c->plain?1.2f:.4f)){ free(nv); nv=nullptr; } }
   if(!nv&&n){ nv=c->pile[0]; c->pile[0]=nullptr; } unpile(*c); i64_ t1=ns(); if(nv&&over())half(nv,s.w,s.h,st);
   if(nv&&c->raw){ len=(u32)all; if(len<=m->cap&&!(s.h&1)){ memcpy((u8*)m+C_HEAD+(size_t)m->frame*C_FRAMES,nv,len); m->pw=(u32)s.w; m->ph=(u32)s.h; m->pstride=(u32)st; err=0; } else len=0; }
-  else if(nv){ rgb=(u8*)malloc((size_t)s.w*s.h*4); if(rgb){ struct Row{ u8*nv,*o; int st,w,h,a,b; pthread_t t; }w[4]; auto go=[](void*q)->void*{ Row*w=(Row*)q; for(int y=w->a;y<w->b;y++){ const u8*Y=w->nv+(size_t)y*w->st,*C=w->nv+(size_t)w->st*w->h+(size_t)(y/2)*w->st; u8*d=w->o+(size_t)y*w->w*4; for(int x=0;x<w->w;x++){ int l=(Y[x]-16)*298,v=C[x&~1]-128,u=C[x|1]-128; d[4*x]=b8((l+459*v+128)>>8); d[4*x+1]=b8((l-55*u-136*v+128)>>8); d[4*x+2]=b8((l+541*u+128)>>8); d[4*x+3]=255; } } return nullptr; };
-      for(int k=0;k<4;k++){ w[k]={nv,rgb,st,s.w,s.h,s.h*k/4,s.h*(k+1)/4,0}; if(k)pthread_create(&w[k].t,nullptr,go,&w[k]); } go(&w[0]); for(int k=1;k<4;k++)pthread_join(w[k].t,nullptr);
+  else if(nv){ rgb=(u8*)malloc((size_t)s.w*s.h*4); if(rgb){ camera_rgb(nv,rgb,st,s.w,s.h);
       // the picture's start, then which way is up and how it was taken (EXIF), then what the compressor made
       u8*o=(u8*)m+C_HEAD+(size_t)m->frame*C_FRAMES; await(c); const size_t part=(size_t)exif(o+6,c->turn,m->taken),head=part+6; o[0]=0xff; o[1]=0xd8; o[2]=0xff; o[3]=0xe1; o[4]=(u8)((part+2)>>8); o[5]=(u8)(part+2); Out u={o+head-2,0,m->cap-head}; u8 save[2]={o[head-2],o[head-1]}; AndroidBitmapInfo b={(u32)s.w,(u32)s.h,(u32)s.w*4,ANDROID_BITMAP_FORMAT_RGBA_8888,ANDROID_BITMAP_FLAGS_ALPHA_OPAQUE};
       int e=AndroidBitmap_compress(&b,ADATASPACE_SRGB,rgb,ANDROID_BITMAP_COMPRESS_FORMAT_JPEG,c->quality,&u,write_out); if(!e&&u.n>2){ o[head-2]=save[0]; o[head-1]=save[1]; len=(u32)(head-2+u.n); err=0; } else LOG("photo: compressing gives %d",e); } }
   free(nv); free(rgb); await(c); m->jpeg_len=len; m->jpeg_err=(u32)err; __atomic_store_n(&m->jpeg_id,id,__ATOMIC_RELEASE); wake(m); LOG("photo %u: %dx%d from %d pictures, %u bytes; %.0f ms to make one of them, %.0f ms in all",id,s.w,s.h,n,len,(double)(t1-t0)/1e6,(double)(ns()-t0)/1e6); pthread_mutex_lock(&c->l); c->shooting=false; pthread_mutex_unlock(&c->l); }
 static void photo(void*p,AImageReader*r){ Cam*c=(Cam*)p; AImage*i=nullptr; if(AImageReader_acquireNextImage(r,&i)||!i)return; CShm*m=c->m; if(!c->have){ m->jpeg_time=ns(); __atomic_store_n(&m->jpeg_shutter,c->shot,__ATOMIC_RELEASE); wake(m); }
-  Yuv s; u8*nv=nullptr; int st=0; if(c->have<c->want&&planes(i,s)){ st=(s.w+63)&~63; if((nv=(u8*)calloc(1,(size_t)st*s.h*3/2)))lay_all(s,nv,nv+(size_t)st*s.h,st); } AImage_delete(i);
+  Yuv s; u8*nv=nullptr; int st=0; if(c->have<c->want&&planes(i,s)){ st=(s.w+63)&~63; if((nv=(u8*)calloc(1,(size_t)st*s.h*3/2)))convert(s,nv,st,true); } AImage_delete(i);
   pthread_mutex_lock(&c->l); bool on=c->shooting&&c->have+c->lost<c->want; if(on&&nv){ c->sw=s.w; c->sh=s.h; c->sst=st; c->pile[c->have++]=nv; nv=nullptr; } else if(on)c->lost++; bool all=on&&c->have+c->lost>=c->want; pthread_mutex_unlock(&c->l); free(nv); if(all){ if(c->have)develop(c); else unfit(*c,c->shot); } }
 static void fill(Cam&c,ACaptureRequest*q,bool still){ float zoom=c.round&&!still?.9f:c.zoom; ACaptureRequest_setEntry_float(q,ACAMERA_CONTROL_ZOOM_RATIO,1,&zoom); u8 ae=c.flash==1?ACAMERA_CONTROL_AE_MODE_ON_ALWAYS_FLASH:c.flash==2?ACAMERA_CONTROL_AE_MODE_ON_AUTO_FLASH:ACAMERA_CONTROL_AE_MODE_ON,fl=c.flash==3?ACAMERA_FLASH_MODE_TORCH:ACAMERA_FLASH_MODE_OFF,af=c.focus==1&&!c.point?ACAMERA_CONTROL_AF_MODE_CONTINUOUS_PICTURE:ACAMERA_CONTROL_AF_MODE_AUTO; ACaptureRequest_setEntry_u8(q,ACAMERA_CONTROL_AE_MODE,1,&ae); ACaptureRequest_setEntry_u8(q,ACAMERA_FLASH_MODE,1,&fl); ACaptureRequest_setEntry_u8(q,ACAMERA_CONTROL_AF_MODE,1,&af); int32_t ev=c.ev; ACaptureRequest_setEntry_i32(q,ACAMERA_CONTROL_AE_EXPOSURE_COMPENSATION,1,&ev); if(c.fps[1]&&!still){ int32_t f[2]={c.fps[0],c.fps[1]}; ACaptureRequest_setEntry_i32(q,ACAMERA_CONTROL_AE_TARGET_FPS_RANGE,2,f); }
   if(c.point){ int s=c.aw/10,x=(int)(c.px*(float)c.aw)-s/2,y=(int)(c.py*(float)c.ah)-s/2; if(x<0)x=0; if(y<0)y=0; if(x>c.aw-s-1)x=c.aw-s-1; if(y>c.ah-s-1)y=c.ah-s-1; int32_t a[5]={x,y,x+s,y+s,1000}; ACaptureRequest_setEntry_i32(q,ACAMERA_CONTROL_AF_REGIONS,5,a); ACaptureRequest_setEntry_i32(q,ACAMERA_CONTROL_AE_REGIONS,5,a); } }

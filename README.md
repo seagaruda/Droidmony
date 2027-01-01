@@ -86,7 +86,7 @@ Droidmony was inspired by [iDroid](https://github.com/tiann/iDroid). Our heartfe
 
 The port to Mali GPUs is by [adamk324](https://github.com/adamk324). It builds on Mesa's PanVK and on the patches of [panvk-kbase-android](https://github.com/zenithblue-oss/panvk-kbase-android) for Arm's kernel driver.
 
-Optional privileged bridging (such as system-level WLAN scanning and switching) uses [HSSkyBoy/Shizuku-API](https://github.com/HSSkyBoy/Shizuku-API) (13.1.6, based on RikkaApps' [Shizuku-API](https://github.com/RikkaApps/Shizuku-API)), with [HSSkyBoy/Shizuku](https://github.com/HSSkyBoy/Shizuku) as the design reference and recommended Shizuku version.
+Optional privileged bridging (such as system-level WLAN scanning and switching) uses RikkaApps' [Shizuku-API](https://github.com/RikkaApps/Shizuku-API), with [HSSkyBoy/Shizuku](https://github.com/HSSkyBoy/Shizuku) as the design reference and recommended Shizuku version.
 
 ## Star history
 

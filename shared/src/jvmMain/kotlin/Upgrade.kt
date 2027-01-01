@@ -23,7 +23,7 @@ object Record {
 
     fun file(dir: File) = File(dir, FILE)
     fun read(dir: File) = Settings(try { file(dir).readText() } catch (e: IOException) { "" })
-    fun write(dir: File, r: Settings) { val n = File(dir, "$FILE.new"); n.writeText(r.toString()); Files.move(n.toPath(), file(dir).toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE) }
+    fun write(dir: File, r: Settings) { val n = File(dir, "$FILE.new"); n.outputStream().use { it.write(r.toString().toByteArray()); it.fd.sync() }; Files.move(n.toPath(), file(dir).toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE) }
     fun level(r: Settings) = r.number(LEVEL, 0)
     fun events(r: Settings): List<Event> = generateSequence(1) { it + 1 }.map { r["log.$it"] }.takeWhile { it.isNotEmpty() }.mapNotNull { val w = it.split('|'); if (w.size < 5) null else Event(w[0].toLongOrNull() ?: 0, w[1], w[2], w[3].toIntOrNull() ?: 0, w[4].toIntOrNull() ?: 0) }.toList()
     fun note(r: Settings, e: Event) { r["log.${events(r).size + 1}"] = "${e.at}|${e.from}|${e.to}|${e.old}|${e.new}" }
@@ -44,6 +44,9 @@ object Upgrade {
     val steps = listOf(
         Step(1) { File(it.dir, "msh.version").delete() }, // the stamp that was there before the record
         Step(2) { b -> val p = "system/app/CeliaKeyboard/CeliaKeyboard.hap"; var f = b.root; if (b.kind == "pc" && p.split('/').none { x -> f = File(f, x); Files.isSymbolicLink(f.toPath()) } && f.isFile) Firmware.keyboard(f) }, // the computer's keyboard app as the firmware has it; a link leads to another container's, which is brought up to date itself
+        Step(3) { b -> // containers made before the security chip had no dev/msh_tee, making HUKS fail on every call
+            if (Chip.existing(b.root) == null) Chip.provision(File(b.root, "dev/msh_tee"))
+        },
     )
     val LEVEL = steps.last().to
     /** The container was used with a newer Droidmony, which built it in a way this one does not know. */

@@ -11,6 +11,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import moe.n4tsu.ash.*
 import moe.n4tsu.ash.R
 import moe.n4tsu.ash.Job
@@ -28,9 +31,12 @@ class Power(private val l: Live, private val scope: CoroutineScope) { var ask by
 /** The first tab: every container as a card, what is being made above them. */
 @Composable fun ContainersPage(open: (String) -> Unit) {
     val l = LocalLive.current; val power = rememberPower(); val state = rememberLazyGridState(); val n = l.devices.count { l.on(it.id) }; val jobs = Installer.jobs.filter { !it.done }
+    val c = LocalContext.current; val life = LocalLifecycleOwner.current; var limited by remember { mutableStateOf(false) }; var developer by remember { mutableStateOf(false) }
+    LaunchedEffect(life, c) { life.repeatOnLifecycle(Lifecycle.State.RESUMED) { developer = Limits.developer(c); val on = !Limits.processes(c); if (!on && Store.app(c).on(Settings.LIMIT)) Store.app(c, Settings.LIMIT, ""); limited = on && !Store.app(c).on(Settings.LIMIT) } }
     Page(t(R.string.containers), null, if (l.devices.isEmpty()) null else if (n > 0) t(R.string.of_running, n, l.devices.size) else LocalLive.current.say.count(R.plurals.containers_containers, l.devices.size), large = true,
         fab = { if (l.devices.isNotEmpty() || jobs.isNotEmpty()) SmallExtendedFloatingActionButton({ Text(t(R.string.create)) }, { Sign(R.drawable.ic_add, t(R.string.create)) } /* a screen reader hears the icon only */, { open("new") }, expanded = remember { derivedStateOf { state.firstVisibleItemIndex == 0 } }.value) }) { p ->
         LazyVerticalGrid(GridCells.Adaptive(340.dp), Modifier.fillMaxSize(), state, PaddingValues(16.dp, p.calculateTopPadding() + 8.dp, 16.dp, p.calculateBottomPadding() + 112.dp), verticalArrangement = Arrangement.spacedBy(12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (limited && l.devices.isNotEmpty()) item("limit", { GridItemSpan(maxLineSpan) }) { LimitCard(developer, Modifier.animateItem()) { Store.app(c, Settings.LIMIT, "1"); limited = false } }
             items(jobs, { "job${it.number}" }, { GridItemSpan(maxLineSpan) }) { j -> JobCard(j, Modifier.animateItem()) { open("job/${j.number}") } }
             if (l.known && l.devices.isEmpty() && jobs.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) { Nothing(R.drawable.ic_phone_android, t(R.string.no_container_yet), t(R.string.one_container_is_one_harmonyos)) { val h = ButtonDefaults.MediumContainerHeight; Button({ open("new") }, modifier = Modifier.padding(top = 12.dp).heightIn(h), shapes = ButtonDefaults.shapesFor(h), contentPadding = ButtonDefaults.contentPaddingFor(h)) { Sign(R.drawable.ic_add); Spacer(Modifier.width(8.dp)); Text(t(R.string.create_the_first_one)) } } }
             items(l.devices, { it.id }) { DeviceCard(it, power, Modifier.animateItem()) { open("device/${it.id}") } }
@@ -38,6 +44,16 @@ class Power(private val l: Live, private val scope: CoroutineScope) { var ask by
     }
 }
 
+/** Android still counts HarmonyOS' processes and can end it. Once closed it stays away: a limit that was only made higher with adb looks the same from here. */
+@Composable private fun LimitCard(developer: Boolean, modifier: Modifier, close: () -> Unit) { val c = LocalContext.current; val s = MaterialTheme.colorScheme; val name = remember { Limits.switchName(c) }
+    Card(modifier.fillMaxWidth(), shape = RoundedCornerShape(36.dp), colors = CardDefaults.cardColors(s.errorContainer, s.onErrorContainer)) { Column(Modifier.padding(24.dp), Arrangement.spacedBy(16.dp)) {
+        Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(16.dp), Alignment.CenterVertically) { Sign(R.drawable.ic_warning); Text(t(R.string.limit_on_processes), Modifier.weight(1f), style = MaterialTheme.typography.titleLargeEmphasized); IconButton(close, shapes = IconButtonDefaults.shapes()) { Sign(R.drawable.ic_close, t(R.string.close)) } }
+        Text(t(R.string.android_allows_32_child_processes), style = MaterialTheme.typography.bodyMedium)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (name != null) Button({ if (developer) Limits.openDeveloper(c) else Limits.openAbout(c) }, shapes = ButtonDefaults.shapes()) { Text(if (developer) t(R.string.open_developer_options) else t(R.string.open_about_phone)) }
+            FilledTonalButton({ copy(c) }, shapes = ButtonDefaults.shapes()) { Text(t(R.string.copy_the_command)) } }
+    } }
+}
 @Composable private fun DeviceCard(d: Device, power: Power, modifier: Modifier, open: () -> Unit) {
     val l = LocalLive.current; val c = LocalContext.current; val g = l.stage(d.id); val on = g != Stage.OFF; val m = l.states[d.id]?.meter; val version by produceState("", d.id, d.conf) { value = withContext(Dispatchers.IO) { Store.version(c, d) } }
     val back by animateColorAsState(if (on) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceBright, MaterialTheme.motionScheme.slowEffectsSpec(), label = "card"); val fore = if (on) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface

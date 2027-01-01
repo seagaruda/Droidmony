@@ -11,7 +11,7 @@ get() { for i in 1 2 3; do git -C "$1" fetch -q --depth 1 $4 "$2" "$3" && return
 export GIT_AUTHOR_NAME=msh GIT_AUTHOR_EMAIL=msh@localhost GIT_COMMITTER_NAME=msh GIT_COMMITTER_EMAIL=msh@localhost
 if [ ! -d "$W/kbase/patches" ]; then rm -rf "$W/kbase"; git init -q "$W/kbase"; git -C "$W/kbase" remote add origin https://github.com/zenithblue-oss/panvk-kbase-android.git; git -C "$W/kbase" sparse-checkout set patches scripts; get "$W/kbase" origin $KBASE --filter=blob:none; git -C "$W/kbase" checkout -q $KBASE; fi
 if [ ! -d "$W/mesa" ]; then rm -rf "$W/mesa.new"; git init -q "$W/mesa.new"; get "$W/mesa.new" https://gitlab.freedesktop.org/mesa/mesa.git $MESA; git -C "$W/mesa.new" checkout -q $MESA
-  sh "$W/kbase/scripts/prepare-rc5-tree.sh" --mesa "$W/mesa.new"
+  sh "$W/kbase/scripts/prepare-rc5-tree.sh" --mesa "$W/mesa.new" --wip-max 0176
   # of the patch for Turnip and zink, what every driver needs here
   awk '/^diff /{ on=0; next } /^--- /{ on=$2 ~ /^a\/(meson\.build|src\/compiler\/spirv\/spirv_to_nir\.c|src\/util\/(compress|disk_cache_os|log)\.c|src\/vulkan\/runtime\/vk_device\.c)$/ } on' drivers/mesa/mesa.patch > "$W/common.patch"; [ "$(grep -c '^--- ' "$W/common.patch")" = 6 ] || { echo "mesa.patch no longer has the six parts that the Mali driver needs too"; exit 1; }; patch -s -p1 -d "$W/mesa.new" < "$W/common.patch"
   [ ! -f "$H/mali.patch" ] || patch -s -p1 -d "$W/mesa.new" < "$H/mali.patch"; mv "$W/mesa.new" "$W/mesa"; fi

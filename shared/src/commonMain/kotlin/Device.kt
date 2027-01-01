@@ -76,6 +76,9 @@ object Fleet {
     /** Small, and written to by both. */
     val copied = setOf(".fake", "sys")
 
+    /** Whether a container can lend this, a path below Droidmony's files: system files only. HarmonyOS can make links as well, and one of its own must not lead to another container's data or secrets. */
+    fun lends(path: String): Boolean { val w = path.split('/'); return w.size > 2 && w[1] == "root" && w[2] !in never && ".." !in w }
+
     enum class How { LINK, COPY, DESCEND, SKIP }
     fun how(path: String, folder: Boolean): How = when {
         '/' !in path && path in never -> How.SKIP

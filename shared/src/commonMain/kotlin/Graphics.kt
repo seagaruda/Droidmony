@@ -17,10 +17,13 @@ object Graphics {
         return "$DISABLE_DDGR=1\n$custom"
     }
 
-    fun environment(soc: String, mali: Boolean, adrenoHint: () -> Int): Map<String, String> = when {
-        // On Tensor G3 and G4 (Mali-G715, kbase 1.38) only the first stream in a group runs.
-        // Give each subqueue its own group or vkCreateDevice times out on the second one.
-        mali && (soc == "Tensor G3" || soc == "Tensor G4") -> mapOf("PANVK_KBASE_TILER_IR" to "0")
+    /** On Tensor G3 and G4 (Mali-G715, kbase 1.38) only the first stream in a group runs.
+     * Give each subqueue its own group or vkCreateDevice times out on the second one. */
+    fun separate(soc: String) = soc == "Tensor G3" || soc == "Tensor G4"
+
+    /** `apart`: the user wants a group for each subqueue on another Mali as well. */
+    fun environment(soc: String, mali: Boolean, apart: Boolean = false, adrenoHint: () -> Int): Map<String, String> = when {
+        mali && (apart || separate(soc)) -> mapOf("PANVK_KBASE_TILER_IR" to "0")
         adrenoHint() == 1 -> mapOf("FD_DEV_FEATURES" to "enable_tp_ubwc_flag_hint=1")
         else -> emptyMap()
     }
