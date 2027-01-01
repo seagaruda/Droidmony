@@ -35,9 +35,9 @@ extern "C" void rt_main(u64*sp){ int argc=(int)sp[0]; char**av=(char**)(sp+1); i
   prog=av[2];
   char**ev=av+argc+1; int ne=0; while(ev[ne])ne++; u64*aux=(u64*)(ev+ne+1); u64 hwcap=0,hwcap2=0; int na=0; while(aux[na*2]){ if(aux[na*2]==16)hwcap=aux[na*2+1]; else if(aux[na*2]==26)hwcap2=aux[na*2+1]; na++; } na++;
   // Huawei's Android 12 / HarmonyOS 4.x 5.10 kernels do not preserve the B-key (APIBKey) across fork(); HarmonyOS binaries use -mbranch-protection=pac-ret+b-key and trap on autibsp (FEAT_FPAC).
-  // Disable user PAC keys via PR_PAC_SET_ENABLED_KEYS when PACA is advertised; only fall back to SIGILL recovery if the kernel rejects the prctl.
+  // Disable user PAC keys via PR_PAC_SET_ENABLED_KEYS. Whether a key is on is tried, not read from the hwcaps: the Kirin 9000S with HarmonyOS 4.2 checks with the B key and advertises no PACA (filter.cc).
   install_sigsys();
-  if(hwcap&(1ul<<30)){ i64 pac_ctl=sc(N_prctl,60,0xf,0,0); if(pac_ctl<0)pac_ctl=sc(N_prctl,60,2,0,0); if(pac_ctl<0){ pac_trap=true; install_sigill(); } if(first)say("msh: pac hwcap=%x hwcap2=%x ctl=%d\n",hwcap,hwcap2,pac_ctl); }
+  pac_setup(hwcap,hwcap2,first);
   // Some Androids (Xiaomi's) hold an app that is just starting to the larger cores; what it starts meanwhile stays there, so all of HarmonyOS would share five cores of eight. All of them again: Android's kernel decides
   if(!inherited){ u64 all=~0ul; sc(122,0,8,(u64)&all); }
   Img m,in; in.entry=0; int e=load(av[2],m,false); if(e)die("msh: %s: error %d",av[2],(u64)(i64)-e); if(m.interp[0]&&(e=load(m.interp,in,true)))die("msh: %s: error %d",m.interp,(u64)(i64)-e);

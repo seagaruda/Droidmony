@@ -15,6 +15,8 @@ static inline bool pre(const char*s,const char*p){ while(*p)if(*s++!=*p++)return
 void say(const char*f,...);                       // %s %d %x (64 bit)
 [[noreturn]] void die(const char*f,...);
 extern char root[256]; extern int rootlen; extern int trace; extern const char*prog; extern bool pac_trap;
-static inline u64 keep_sigs(){ return (1ul<<30)|(pac_trap?(1ul<<3):0ul); }
+static inline u64 keep_sigs(){ return (1ul<<30)|(pac_trap?(1ul<<3)|(1ul<<4)|(1ul<<10):0ul); } // SIGSYS, SIGILL, SIGTRAP and SIGSEGV: never to be blocked
 extern "C" i64 rt_sys(u64*x);                     // x[0..18] of the caller; the answer goes to x0
-int install_filter(); void install_sigsys(); void install_sigill(); void lone_page();
+int install_filter(); void install_sigsys(); void install_sigill(); void lone_page(); void pac_setup(u64 hwcap,u64 hwcap2,bool tell);
+extern u64 own_ill[4];                            // what the program itself wants done at SIGILL, which is the runtime's while pac_trap is set
+i64 fault_action(u64 sig,const u64*act,u64*old,u64 size); // sigaction for SIGSEGV and SIGTRAP, which are the runtime's then, too
