@@ -6,7 +6,8 @@ android {
     compileSdk { version = release(37) { minorApiLevel = 1 } }
     defaultConfig { applicationId = System.getenv("DROIDMONY_APP_ID") ?: "moe.n4tsu.ash"; manifestPlaceholders["label"] = System.getenv("DROIDMONY_LABEL") ?: "Droidmony"; minSdk = 31; targetSdk = 36; versionCode = gitCode; versionName = "0.2.0"; ndk { abiFilters += "arm64-v8a" } }
     // the key the app on the phone was signed with: with another one Android would want it removed first, and HarmonyOS' data with it. build.sh sets these
-    signingConfigs { create("own") { val pass = System.getenv("DROIDMONY_KEY_PASS") ?: "android"; storeFile = file(System.getenv("DROIDMONY_KEY") ?: out.resolve("debug.jks").path); storePassword = pass; keyPassword = pass; keyAlias = System.getenv("DROIDMONY_KEY_ALIAS") ?: "msh" } }
+    signingConfigs { create("own") { val pass = System.getenv("DROIDMONY_KEY_PASS") ?: "android"; storeFile = file(System.getenv("DROIDMONY_KEY") ?: out.resolve("debug.jks").path); storePassword = pass; keyPassword = pass; keyAlias = System.getenv("DROIDMONY_KEY_ALIAS") ?: "msh"
+        enableV1Signing = true; enableV2Signing = true; enableV3Signing = true } } // v1 as well: the installer of HarmonyOS 4 reads the certificate from META-INF only and otherwise says that the package has none
     buildTypes { configureEach { signingConfig = signingConfigs["own"]; isMinifyEnabled = true; proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "keep.pro") } }
     sourceSets["main"].apply { jniLibs.directories.add(out.resolve("jni").path); assets.directories.add(out.resolve("assets").path) }
     packaging { jniLibs { useLegacyPackaging = true; keepDebugSymbols += "**/*.so" } } // libmsh.so is a program: it has to lie in the file system

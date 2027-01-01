@@ -79,6 +79,10 @@ jobs:
           T=$(ls -d "$ANDROID_HOME"/build-tools/* | tail -1)
           "$T/aapt2" dump badging build/droidmony.apk | grep -E '^package|application-label:|sdkVersion'
           "$T/apksigner" verify --print-certs build/droidmony.apk | grep -i 'sha-256' | head -1
+          "$T/apksigner" verify -v --min-sdk-version 23 build/droidmony.apk | tee "$RUNNER_TEMP/signed" | grep -E '^(Verifi|DOES)'
+          for V in v1 v2 v3; do grep -q "^Verified using $V scheme .*: true" "$RUNNER_TEMP/signed" || { echo "::error::not signed with $V"; exit 1; }; done # HarmonyOS 4 wants v1
+          "$T/apksigner" verify --min-sdk-version 31 --max-sdk-version 31 build/droidmony.apk; "$T/zipalign" -c -P 16 4 build/droidmony.apk
+          unzip -l build/droidmony.apk | grep -E 'META-INF/[^/]*\.(RSA|SF|MF)$'
           unzip -lv build/droidmony.apk | grep -E ' lib/| assets/' | awk '{ print $1, $3, $8 }'
           N=$("$T/aapt2" dump badging build/droidmony.apk | sed -n "s/^package:.* versionCode='\([0-9]*\)'.*/\1/p")
           cp build/droidmony.apk "build/Droidmony-910-$N.apk"; sha256sum "build/Droidmony-910-$N.apk"
