@@ -35,17 +35,17 @@ static inline u64 xpac(u64 p){ register u64 r asm("x30")=p; asm volatile("hint #
 static inline u64 xpac(u64 p){ return p&0x0000fffffffffffful; }
 #endif
 u64 own_ill[4];
+// What the instruction at pc checks, by the kind of it: 1 x30, 2 x17, 3 x30 and returns, 32 and more that register. Reading it takes five calls, so what was found is kept
+static u32 checks(u64 pc){ static u64 known[256]; u64*k=&known[pc>>2&255],e=__atomic_load_n(k,__ATOMIC_RELAXED); if(e>>8==pc)return (u32)e&255; u32 n=0,r=0;
+  if(!kread(pc,&n,4))r=1; // only to be executed, not to be read: it will be the usual one
+  else if(n==0xd50323ffu||n==0xd50323bfu||n==0xd50323dfu||n==0xd503239fu)r=1; else if(n==0xd50321dfu||n==0xd503219fu)r=2; else if(n==0xd65f0fffu||n==0xd65f0bffu)r=3;
+  else if(((n&0xfffff000u)==0xdac11000u||(n&0xfffff3e0u)==0xdac133e0u)&&(n&31)<31)r=32+(n&31);
+  if(r)__atomic_store_n(k,pc<<8|r,__ATOMIC_RELAXED); return r; }
 static void on_ill(int sig,Info*i,Uc*u){
-  u32 insn=0xffffffffu;
-  if(i->code==2&&u->pc>=4096&&!(u->pc&3)&&kread(u->pc,&insn,4)){
-    u64 orig_pc=u->pc; bool hit=true;
-    if(insn==0xd50323ffu||insn==0xd50323bfu||insn==0xd50323dfu||insn==0xd503239fu){ u->x[30]=xpac(u->x[30]); u->pc+=4; }
-    else if(insn==0xd50321dfu||insn==0xd503219fu){ u->x[17]=xpac(u->x[17]); u->pc+=4; }
-    else if(insn==0xd65f0fffu||insn==0xd65f0bffu){ u->x[30]=xpac(u->x[30]); u->pc=u->x[30]; }
-    else if((insn&0xfffff000u)==0xdac11000u||(insn&0xfffff3e0u)==0xdac133e0u){ u32 rd=insn&31; if(rd<31)u->x[rd]=xpac(u->x[rd]); u->pc+=4; }
-    else hit=false;
-    if(hit){ u->pstate&=~(3ul<<10); static u32 nf; if(__atomic_fetch_add(&nf,1,__ATOMIC_RELAXED)<4)say("msh: fpac-fix prog=%s pid=%d pc=%x\n",prog?prog:"?",(u64)sc(N_getpid),orig_pc); return; }
-  }
+  if(i->code==2&&u->pc>=4096&&!(u->pc&3)){ u64 pc=u->pc; u32 r=checks(pc);
+    if(r){ u64&x=u->x[r==2?17:r>31?r-32:30]; x=xpac(x); u->pc=r==3?x:pc+4; u->pstate&=~(3ul<<10);
+      static u64 count; u64 n=__atomic_add_fetch(&count,1,__ATOMIC_RELAXED),p=1; while(p<n)p*=10; if(p==n)say("msh: fpac-fix prog=%s pid=%d pc=%x n=%d\n",prog?prog:"?",(u64)sc(N_getpid),pc,n); return; } }
+  { static u32 told; if(__atomic_fetch_add(&told,1,__ATOMIC_RELAXED)<2){ u32 n=0; kread(u->pc,&n,4); say("msh: sigill prog=%s pid=%d code=%d pc=%x insn=%x lr=%x\n",prog?prog:"?",(u64)sc(N_getpid),(u64)i->code,u->pc,(u64)n,u->x[30]); } }
   // another reason than a key: the program's own handler, if it has one (it gets what the kernel gave), otherwise the program ends as it would have
   if(u64 h=own_ill[0];h>1){ if(own_ill[1]&0x80000000u)own_ill[0]=0; ((void(*)(int,Info*,Uc*))h)(sig,i,u); return; }
   Ksa d={0,0,0,0}; sc(N_sigaction,(u64)sig,(u64)&d,0,8);
@@ -53,13 +53,13 @@ static void on_ill(int sig,Info*i,Uc*u){
   sc(N_tgkill,(u64)sc(N_getpid),(u64)sc(N_gettid),(u64)sig); }
 void install_sigill(){ Ksa a={(void*)on_ill,0x4|0x40000000|0x04000000,(void*)rt_sigreturn,0}; sc(N_sigaction,4,(u64)&a,0,8); u64 m=1ul<<3; sc(N_sigprocmask,1,(u64)&m,0,8); }
 #ifdef __aarch64__
-// Is a key in use here (1: A, 2: B), and is it the one of `was` (4, 8)? Addresses are only signed, never checked, so nothing can trap.
-static u64 signs(bool b){ u64 h=0; for(u64 m=1;m<5;m++){ register u64 p asm("x0")=0x10000; register u64 s asm("x1")=m<<4; if(b)asm volatile(".inst 0xdac10420":"+r"(p):"r"(s)); else asm volatile(".inst 0xdac10020":"+r"(p):"r"(s)); h=h*31+(p^0x10000); } return h; }
+// Is a key in use here (1: A, 2: B), and is it the one of `was` (4, 8)? Addresses are only signed, never checked, so nothing can trap; pacia1716 and pacib1716 do nothing on a processor without keys.
+static u64 signs(bool b){ u64 h=0; for(u64 m=1;m<5;m++){ register u64 p asm("x17")=0x10000; register u64 s asm("x16")=m<<4; if(b)asm volatile("hint #10":"+r"(p):"r"(s)); else asm volatile("hint #8":"+r"(p):"r"(s)); h=h*31+(p^0x10000); } return h; }
 static u32 keys(u64*was){ u64 a=signs(false),b=signs(true); u32 r=(a?1u:0u)|(b?2u:0u)|(a==was[0]?4u:0u)|(b==was[1]?8u:0u); was[0]=a; was[1]=b; return r; }
 static u32 keys_forked(u64*was){ i64 p=sc(220,17); if(!p)sc(N_exit_group,keys(was)); int st=0; if(p<0||sc(260,(u64)p,(u64)&st)!=p)return 0xff; return (u32)st>>8&0xff; }
-// The first program tells what this kernel does with the keys: before and after they are switched off, in itself and in a child. fork=f: on and the same; 7: on, but the B key is another; c: still off; 3: on again
-void pac_setup(u64 hwcap,u64 hwcap2,bool tell){ u64 was[2]={0,0}; u32 on=0,child=0; if(tell){ on=keys(was)&3; child=keys_forked(was); }
-  i64 ctl=sc(N_prctl,60,0xf,0,0); if(ctl<0)ctl=sc(N_prctl,60,2,0,0); pac_trap=true; install_sigill();
+// The first program tells what this kernel does with the keys, whatever it says of them: before and after they are switched off, in itself and in a child (of a child: 4 and 8 for a key as in the parent; c: off as before; 3: on again)
+void pac_setup(u64 hwcap,u64 hwcap2,bool tell){ u64 was[2]={0,0}; u32 on=keys(was)&3,child=tell?keys_forked(was):0; i64 ctl=-EINVAL;
+  if(on||hwcap&(1ul<<30)){ ctl=sc(N_prctl,60,0xf,0,0); if(ctl<0)ctl=sc(N_prctl,60,2,0,0); pac_trap=true; install_sigill(); }
   if(tell){ u64 now[2]={0,0}; u32 off=keys(now)&3; say("msh: pac hwcap=%x hwcap2=%x ctl=%d get=%d keys=%x fork=%x, then keys=%x fork=%x\n",hwcap,hwcap2,ctl,sc(N_prctl,61),(u64)on,(u64)child,(u64)off,(u64)keys_forked(now)); } }
 #else
 void pac_setup(u64,u64,bool){ }
