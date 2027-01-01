@@ -4,7 +4,7 @@ typedef __UINT64_TYPE__ u64; typedef __INT64_TYPE__ i64_; typedef __UINT32_TYPE_
 #define MSHDISP "/dev/unix/socket/mshdisp"
 enum { D_ALLOC=1, D_FREE, D_DISPLAY, D_SHOW, D_HELLO, D_VSYNC, D_DONE, D_AUDIO, D_VIDEO, D_POWER, D_CAMERA, D_MIC, D_PLAIN, D_VIBRATOR, D_LIGHT, D_SENSOR, D_WIFI, D_GPS, D_FAILED, D_VULKAN, D_PENDING };  // D_CAMERA: CMsg (cam.h); D_VIBRATOR: VibMsg (vib.h); D_SENSOR: SenCmd/SenEv (sen.h); D_WIFI: WifiCmd (wifi.h); D_GPS: GpsCmd/GpsFix (gps.h); D_VULKAN: Android Vulkan bridge
 // D_POWER n: 0 HarmonyOS' screen is on, else off; D_LIGHT n: how bright HarmonyOS wants the panel; w: which screen
-// D_ALLOC replies with the actual stride and size allocated by Android's gralloc in m.stride and m.size.
+// D_ALLOC w, h, fmt, usage: a buffer that Android can show. n: 0: with rows of `stride` bytes, room for `size` and D_META behind it, or none; 1: as Android's allocator likes it, the answer has its stride and size
 // D_DISPLAY n: which screen this connection is for, 0 the only one or the inner one of a phone that folds, 1 its outer one; fmt=1 waits for acknowledgements, fmt=2 requests a release sync_file via D_PENDING.
 // Answered by D_HELLO w, h, hz, dpi, n: how many screens there are, fmt: confirmed sync mode (0, 1 or 2). The beat (D_VSYNC) comes once, over the first connection, for both.
 struct DTimeline {
