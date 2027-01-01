@@ -1524,6 +1524,21 @@
        } else {
           draw<HAS_MULTIDRAW>(ctx, dinfo, draws, num_draws, drawid_offset, needs_drawid);
        }
+@@ -813,6 +848,14 @@
+       VKCTX(CmdEndTransformFeedbackEXT)(bs->cmdbuf, 0, ctx->num_so_targets, counter_buffers, counter_buffer_offsets);
+    }
+ 
++   if (unlikely(ctx->prims_emu_queries) && !ctx->blitting && !dindirect) {
++      const enum mesa_prim prim = (enum mesa_prim)dinfo->mode;
++      for (unsigned i = 0; i < num_draws; i++)
++         ctx->prims_emu += (uint64_t)dinfo->instance_count *
++                           (prim == MESA_PRIM_PATCHES ? draws[i].count / MAX2(ctx->gfx_pipeline_state.dyn_state2.vertices_per_patch, 1) :
++                                                        u_decomposed_prims_for_vertices(prim, draws[i].count));
++   }
++
+    ctx->last_work_was_compute = false;
+    ctx->work_count = work_count;
+    if (!ctx->pipeline_changed[ZINK_PIPELINE_MESH]) {
 --- a/src/gallium/drivers/zink/zink_instance.py
 +++ b/src/gallium/drivers/zink/zink_instance.py
 @@ -49,6 +49,7 @@
@@ -1686,11 +1701,11 @@
              uint32_t hash = 0;
 --- a/src/gallium/drivers/zink/zink_query.c
 +++ b/src/gallium/drivers/zink/zink_query.c
-@@ -93,8 +93,17 @@
+@@ -93,8 +93,19 @@
  
     struct zink_resource *predicate;
     bool predicate_dirty;
-+   uint64_t emu; /* transform feedback emulation: primitives counted by the CPU */
++   uint64_t emu; /* without transform feedback: primitives counted by the CPU */
  };
  
 +/* what the emulation of transform feedback answers without the GPU */
@@ -1698,13 +1713,15 @@
 +is_emu_query(struct pipe_screen *pscreen, unsigned type)
 +{
 +   return zink_screen(pscreen)->xfb_emu &&
-+          (type == PIPE_QUERY_PRIMITIVES_EMITTED || type == PIPE_QUERY_SO_OVERFLOW_ANY_PREDICATE || type == PIPE_QUERY_SO_OVERFLOW_PREDICATE);
++          (type == PIPE_QUERY_PRIMITIVES_EMITTED || type == PIPE_QUERY_SO_OVERFLOW_ANY_PREDICATE || type == PIPE_QUERY_SO_OVERFLOW_PREDICATE ||
++           /* counted as they are given to the draws: what a geometry or tessellation shader makes of them is not known */
++           (type == PIPE_QUERY_PRIMITIVES_GENERATED && !zink_screen(pscreen)->info.have_EXT_primitives_generated_query));
 +}
 +
  static const struct pipe_driver_query_info zink_specific_queries[] = {
     {"render-passes", ZINK_QUERY_RENDER_PASSES, { 0 }},
     {"submits-per-frame", ZINK_QUERY_SUBMITS_PER_FRAME, { 0 }},
-@@ -527,7 +536,7 @@
+@@ -527,7 +538,7 @@
     if (query->type >= PIPE_QUERY_DRIVER_SPECIFIC)
        return (struct pipe_query *)query;
  
@@ -1713,44 +1730,50 @@
        return (struct pipe_query *)query;
     query->vkqtype = convert_query_type(screen, query_type, &query->precise);
     if (query->vkqtype == -1)
-@@ -984,6 +993,11 @@
+@@ -984,6 +995,14 @@
     struct zink_query *query = (struct zink_query *)q;
     struct zink_context *ctx = zink_context(pctx);
  
 +   if (is_emu_query(pctx->screen, query->type)) {
-+      query->emu = ctx->xfb_emu_prims;
++      const bool all = query->type == PIPE_QUERY_PRIMITIVES_GENERATED;
++      if (all)
++         ctx->prims_emu_queries++;
++      query->emu = all ? ctx->prims_emu : ctx->xfb_emu_prims;
 +      return true;
 +   }
 +
     /* drop all past results */
     reset_qbo(query);
  
-@@ -1079,6 +1093,10 @@
+@@ -1079,6 +1098,13 @@
     }
     if (query->type == PIPE_QUERY_TIMESTAMP_DISJOINT || query->type >= PIPE_QUERY_DRIVER_SPECIFIC)
        return true;
 +   if (is_emu_query(pctx->screen, query->type)) {
-+      query->emu = ctx->xfb_emu_prims - query->emu;
++      const bool all = query->type == PIPE_QUERY_PRIMITIVES_GENERATED;
++      if (all)
++         ctx->prims_emu_queries--;
++      query->emu = (all ? ctx->prims_emu : ctx->xfb_emu_prims) - query->emu;
 +      return true;
 +   }
  
     if (query->type == PIPE_QUERY_GPU_FINISHED) {
        pctx->flush(pctx, &query->fence, PIPE_FLUSH_DEFERRED);
-@@ -1146,6 +1164,14 @@
-       result->b = pscreen->fence_finish(pscreen, query->base.flushed ? NULL : pctx,
-                                         query->fence, wait ? OS_TIMEOUT_INFINITE : 0);
+@@ -1148,6 +1174,14 @@
        return result->b;
-+   }
-+
+    }
+ 
 +   if (is_emu_query(pctx->screen, query->type)) {
-+      if (query->type == PIPE_QUERY_PRIMITIVES_EMITTED)
++      if (query->type == PIPE_QUERY_PRIMITIVES_EMITTED || query->type == PIPE_QUERY_PRIMITIVES_GENERATED)
 +         result->u64 = query->emu;
 +      else
 +         result->b = false; /* OpenGL ES refuses a draw that does not fit */
 +      return true;
-    }
- 
++   }
++
     if (query->type == ZINK_QUERY_RENDER_PASSES) {
+       result->u64 = ctx->hud.render_passes;
+       ctx->hud.render_passes = 0;
 --- a/src/gallium/drivers/zink/zink_resource.c
 +++ b/src/gallium/drivers/zink/zink_resource.c
 @@ -1210,7 +1210,8 @@
@@ -1857,6 +1880,16 @@
        if (elem->instance_divisor > screen->info.vdiv_props.maxVertexAttribDivisor)
           debug_printf("zink: clamping instance divisor %u to %u\n", elem->instance_divisor, screen->info.vdiv_props.maxVertexAttribDivisor);
        ves->divisor[binding] = MIN2(elem->instance_divisor, screen->info.vdiv_props.maxVertexAttribDivisor);
+@@ -493,7 +492,8 @@
+    VkCompareOp prev_op = ctx->dsa_state->hw_state.depth_compare_op;
+    assert(ctx->in_rp);
+ 
+-   if (ctx->can_promote_depth_op && ctx->fb_state.zsbuf.texture &&
++   /* without dynamic state the promoted op would be built into the pipeline and stay for the draws after the first */
++   if (ctx->can_promote_depth_op && zink_screen(ctx->base.screen)->info.have_EXT_extended_dynamic_state && ctx->fb_state.zsbuf.texture &&
+        ctx->dynamic_fb.attachments[PIPE_MAX_COLOR_BUFS].loadOp == VK_ATTACHMENT_LOAD_OP_CLEAR &&
+        ctx->dsa_state->base.depth_enabled &&
+        ctx->dsa_state->base.depth_writemask &&
 --- a/src/gallium/drivers/zink/zink_types.h
 +++ b/src/gallium/drivers/zink/zink_types.h
 @@ -873,6 +873,8 @@
@@ -1915,7 +1948,7 @@
  
     unsigned buffer_rebind_counter;
     unsigned image_rebind_counter;
-@@ -2267,6 +2281,10 @@
+@@ -2267,6 +2281,12 @@
     uint32_t num_so_targets;
     struct pipe_stream_output_target *so_targets[PIPE_MAX_SO_BUFFERS];
     bool dirty_so_targets;
@@ -1923,6 +1956,8 @@
 +   uint32_t num_xfb_emu_targets;
 +   struct pipe_stream_output_target *xfb_emu_targets[PIPE_MAX_SO_BUFFERS];
 +   uint64_t xfb_emu_prims;
++   uint64_t prims_emu; /* primitives given to draws while a query asks for them (prims_emu_queries) */
++   unsigned prims_emu_queries;
  
     /* app thread: tc calls create_blend_state and create_vertex_elements_state directly */
     uint32_t blend_state_counter;

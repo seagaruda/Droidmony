@@ -16,7 +16,9 @@ The Mate 60, Pura 70, Mate X5 and their successors have a GPU of HUAWEI's own, t
 | `VK_EXT_provoking_vertex` (the driver 1.2.231) | zink would add a geometry shader to every draw, only so that flat colours come from a triangle's last corner. It does not here: they come from the first |
 | anything known about files for work that waits for a later signal | HarmonyOS waits for each picture until Android has shown it. That costs smoothness |
 
-This driver has no extended dynamic state either, and zink's way for that is hardly taken anywhere else: it read past the end of an array for strips, fans and patches (`zink_draw.cpp`).
+This driver has no extended dynamic state either, and zink's way for that is hardly taken anywhere else. It read past the end of an array for strips, fans and patches (`zink_draw.cpp`), and a depth test that always passes stayed a "less or equal" after the first draw (`zink_state.c`).
+
+**OpenGL ES** was tried with Khronos' conformance tests ([dEQP](https://github.com/KhronosGroup/VK-GL-CTS)) over the bridge, on a computer, with a software driver that has what the one of the Mate 60 Pro has and nothing else: all 17 165 cases of OpenGL ES 2, all 44 805 of OpenGL ES 3, every third of the 37 802 of OpenGL ES 3.1. None of them ended the program. What fails is what this driver cannot do: transform feedback (and what is tested with it), a colour for the border of a picture read with `textureGather`, divisors above 1, flat colours from the last corner, wide lines to the letter. The phone's own compiler and GPU were not asked by that.
 
 HarmonyOS is not told that the GPU is HUAWEI's: it is made for that GPU with HUAWEI's own driver, and might count on more than Android's has.
 
