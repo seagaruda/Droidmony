@@ -19,24 +19,29 @@ static bool may_kill(i64 p){ if(p>0)return ours(p); if(p==-1)return false; i64 g
 static bool dotdot(const char*p){ for(;*p;p++)if(p[0]=='/'&&((p[1]=='.'&&((p[2]=='.'&&(p[3]=='/'||!p[3]))||p[2]=='/'||!p[2]))||p[1]=='/'))return true; return false; }
 // ---- mounts ---- HarmonyOS gives every app a file tree of its own: a new root with about 130 bind mounts. An app of Android may not mount, so each process has a table
 // of them: a path belongs to the latest mount above it, everything else lies in the new root. Children inherit the table (ordinary memory), a new program gets it as a file.
-struct Mnt{ u32 t,s; u16 tl,sl; }; struct Ns{ u32 n,used; u32 rl; char r[256]; Mnt m[512]; char x[88<<10]; }; static Ns*ns;
+// Every path of every program passes here, so the mounts are chained by the first letter of their folder, the latest first.
+struct Mnt{ u32 t,s; u16 tl,sl,prev; }; struct Ns{ u32 n,used; u32 rl; char r[256]; u16 head[256]; Mnt m[512]; char x[88<<10]; }; static Ns*ns;
 static bool under(const char*g,const char*t,int l){ return !memcmp(g,t,l)&&(!g[l]||g[l]=='/'); }
-static int ns_path(const char*g,char*o,int cap){ int gl=strlen(g); for(int i=(int)ns->n-1;i>=0;i--){ Mnt&m=ns->m[i]; if(gl<m.tl||!under(g,ns->x+m.t,m.tl))continue; if(m.sl+gl-m.tl+2>cap)return -ENAMETOOLONG; memcpy(o,ns->x+m.s,m.sl); memcpy(o+m.sl,g+m.tl,gl-m.tl+1); if(!o[0]){ o[0]='/'; o[1]=0; } return 0; }
+static void ns_chain(u32 i){ Mnt&m=ns->m[i]; u16&h=ns->head[(u8)ns->x[m.t+1]]; m.prev=h; h=(u16)(i+1); } // the targets are clean paths: "/" has 0 there
+static void ns_chains(){ memset(ns->head,0,sizeof ns->head); for(u32 i=0;i<ns->n;i++)ns_chain(i); }
+static int ns_path(const char*g,char*o,int cap){ int gl=strlen(g); for(u32 k=ns->head[gl>1&&g[1]!='/'?(u8)g[1]:0],i;k;k=ns->m[i].prev){ i=k-1; Mnt&m=ns->m[i]; if(gl<m.tl||!under(g,ns->x+m.t,m.tl))continue; if(m.sl+gl-m.tl+2>cap)return -ENAMETOOLONG; memcpy(o,ns->x+m.s,m.sl); memcpy(o+m.sl,g+m.tl,gl-m.tl+1); if(!o[0]){ o[0]='/'; o[1]=0; } return 0; }
   if((int)ns->rl+gl+1>cap)return -ENAMETOOLONG; memcpy(o,ns->r,ns->rl); memcpy(o+ns->rl,g,gl+1); return 0; }
 static i64 ns_cov(const char*p,i64 n,char*b){ char q[600],c[600]; if(!ns_path(p,q,600)&&eq(p,q)){ memcpy(b,p,n); return n; } int best=-1; i64 bn=-1; for(int i=ns->n-1;i>=0;i--){ Mnt&m=ns->m[i]; if(m.sl>n||m.sl<=best||!under(p,ns->x+m.s,m.sl))continue; i64 k=m.tl+n-m.sl; if(k>500||k>n+40)continue; memcpy(c,ns->x+m.t,m.tl); memcpy(c+m.tl,p+m.sl,n-m.sl+1); if(ns_path(c,q,600)||!eq(q,p))continue; best=m.sl; memcpy(b,c,k); bn=k; } return bn; }
 static i64 ns_back(char*b,i64 n){ char p[512],o[512]; if(n<=0||n>500)return n; memcpy(p,b,n); p[n]=0; i64 r=ns_cov(p,n,b); if(r>=0)return r; if(arena_have())for(u32 k=0;g_name(&A->gm,p,k,o,500);){ i64 ol=strlen(o); if(ol<=n+40&&(r=ns_cov(o,ol,b))>=0)return r; }
   if(ns->rl&&n>=(i64)ns->rl&&under(p,ns->r,ns->rl)){ i64 bn=n-ns->rl; if(!bn){ b[0]='/'; return 1; } memcpy(b,p+ns->rl,bn); return bn; } return n; }
 static Ns*ns_make(){ if(!ns){ i64 m=sc(N_mmap,0,sizeof(Ns),3,0x22,-1,0); if(m<0)return 0; ns=(Ns*)m; } return ns; }
-static bool ns_add(const char*t,const char*sr){ if(!ns_make())return false; int tl=strlen(t),sl=strlen(sr); if(ns->n==512||ns->used+tl+sl+2>sizeof ns->x)return false; Mnt&m=ns->m[ns->n]; m.t=ns->used; m.tl=tl; memcpy(ns->x+m.t,t,tl+1); m.s=m.t+tl+1; m.sl=sl; memcpy(ns->x+m.s,sr,sl+1); ns->used+=tl+sl+2; ns->n++; return true; }
+static bool ns_add(const char*t,const char*sr){ if(!ns_make())return false; int tl=strlen(t),sl=strlen(sr); if(ns->n==512||ns->used+tl+sl+2>sizeof ns->x)return false; Mnt&m=ns->m[ns->n]; m.t=ns->used; m.tl=tl; memcpy(ns->x+m.t,t,tl+1); m.s=m.t+tl+1; m.sl=sl; memcpy(ns->x+m.s,sr,sl+1); ns->used+=tl+sl+2; ns_chain(ns->n++); return true; }
 static char*ns_file(char*b,u32 pid){ memcpy(b,root,rootlen); memcpy(b+rootlen,"/../run/ns.",11); *num(b+rootlen+11,pid)=0; return b; }
-bool ns_save(u32 pid){ if(!ns)return false; char b[320]; i64 f=sc(N_openat,-100,(u64)ns_file(b,pid),01101|02000000,0600); if(f<0)return false; bool ok=sc(N_write,f,(u64)ns,sizeof(Ns)-sizeof ns->x+ns->used)>0; sc(N_close,f); return ok; }
-void ns_load(u32 pid){ char b[320]; i64 f=sc(N_openat,-100,(u64)ns_file(b,pid),02000000); if(f<0)return; if(ns_make())sc(N_read,f,(u64)ns,sizeof(Ns)); sc(N_close,f); sc(N_unlinkat,-100,(u64)b,0); }
+bool ns_save(u32 pid){ if(!ns)return false; char b[320]; i64 f=sc(N_openat,-100,(u64)ns_file(b,pid),01101|02000000,0600); if(f<0)return false; const i64 z=sizeof(Ns)-sizeof ns->x+ns->used; bool ok=sc(N_write,f,(u64)ns,z)==z; sc(N_close,f); if(!ok)say("msh: the mounts of process %d were not kept\n",(u64)pid); return ok; }
+void ns_load(u32 pid){ char b[320]; i64 f=sc(N_openat,-100,(u64)ns_file(b,pid),02000000); if(f<0)return; if(ns_make()){ const i64 h=sizeof(Ns)-sizeof ns->x,n=sc(N_read,f,(u64)ns,sizeof(Ns)); if(n<h||ns->n>512||ns->rl>255||n!=h+ns->used){ say("msh: the mounts of process %d are damaged\n",(u64)pid); memset(ns,0,h); } } sc(N_close,f); sc(N_unlinkat,-100,(u64)b,0); }
 static bool have_gm(){ return arena_have()&&A->gm.n; }
 static int tr(const char*g,Path&o,bool wr=false){ o.p=g; if(!g||g[0]!='/')return 0; char n[520]; if(dotdot(g)){ int k=0; const char*s=g; while(*s){ while(*s=='/')s++; const char*e=s; while(*e&&*e!='/')e++; int l=e-s; if(l==2&&s[0]=='.'&&s[1]=='.'){ while(k&&n[--k]!='/'); } else if(l&&!(l==1&&*s=='.')){ if(k+l+2>=520)return -ENAMETOOLONG; n[k++]='/'; memcpy(n+k,s,l); k+=l; } s=e; } if(!k)n[k++]='/'; n[k]=0; g=n; }
   while(g[0]=='/'&&g[1]=='/')g++; char nb[560]; if(ns&&!((pre(g,root)&&(!g[rootlen]||g[rootlen]=='/'))||(kl>0&&pre(g,kroot)&&(!g[kl]||g[kl]=='/')))){ if(int e=ns_path(g,nb,560))return e; g=nb; }
   char gb[560]; if(have_gm()&&g_map(&A->gm,g,gb,560))g=gb;
   bool real=false; if(pre(g,"/proc")&&(!g[5]||g[5]=='/'))real=true; else if(pre(g,"/dev/")){ for(int i=0;realdev[i];i++)if(eq(g+5,realdev[i]))real=true; if(pre(g+5,"pts")&&(!g[8]||g[8]=='/'))real=true; } else if(pre(g,"/sys/devices/system/cpu"))real=true; else if((pre(g,root)&&(!g[rootlen]||g[rootlen]=='/'))||(kl>0&&pre(g,kroot)&&(!g[kl]||g[kl]=='/')))real=true; // an answer of the kernel given back to it
-  if(real&&g[1]=='p'&&g[5]=='/'){ if(g[6]=='1'&&(g[7]=='/'||!g[7])&&arena_have()&&A->init_pid){ memcpy(o.b,"/proc/",6); char*w=num(o.b+6,A->init_pid); if(strlen(g)>400)return -ENAMETOOLONG; memcpy(w,g+7,strlen(g+7)+1); o.p=o.b; return 0; }
+  if(real&&g[1]=='p'&&g[5]=='/'){ const char*q=g+6; // what lies below the root of a process is HarmonyOS' own, not Android's
+    for(int i=0;i<2;i++){ if(pre(q,"self/")||(!i&&pre(q,"thread-self/")))while(*q++!='/'); else if(digit(*q)){ while(digit(*q))q++; if(*q++!='/')break; } else break; if(pre(q,"root/"))return tr(q+4,o,wr); if(!pre(q,"task/"))break; q+=5; }
+    if(g[6]=='1'&&(g[7]=='/'||!g[7])&&arena_have()&&A->init_pid){ memcpy(o.b,"/proc/",6); char*w=num(o.b+6,A->init_pid); if(strlen(g)>400)return -ENAMETOOLONG; memcpy(w,g+7,strlen(g+7)+1); o.p=o.b; return 0; }
     if(g[6]&&!digit(g[6])&&!pre(g+6,"self")&&!pre(g+6,"thread-self")){ if(strlen(g)+rootlen+8>560)return -ENAMETOOLONG; memcpy(o.b,root,rootlen); memcpy(o.b+rootlen,"/.fake",6); memcpy(o.b+rootlen+6,g,strlen(g)+1); if(wr||!sc(N_faccessat,-100,(u64)o.b,0)){ o.p=o.b; return 0; } } }   // our own version of a file of /proc, if there is one; nothing is ever written to the real ones. "/proc/" itself is the real folder: Chromium looks for self/task in it
   int l=strlen(g),r=real?0:rootlen; if(l+r+1>560)return -ENAMETOOLONG; memcpy(o.b,root,r); memcpy(o.b+r,g,l+1); o.p=o.b; return 0; }
 static i64 strip(char*b,i64 n,const char*r,int l){ if(l<=0||n<l||memcmp(b,r,l)||(n>l&&b[l]!='/'))return -1; if(n==l){ b[0]='/'; return 1; } n-=l; for(i64 i=0;i<n;i++){ b[i]=b[i+l]; asm volatile(""); } return n; }
@@ -51,8 +56,8 @@ static i64 g_mount(const char*src,const char*dst,const char*type,u64 fl,const ch
   else for(int i=0;view[i]&&ok;i++){ int l=strlen(d); if(l>400)break; memcpy(w,d,l); memcpy(w+l,view[i],strlen(view[i])+1); Path p; if(tr(w,p)){ ok=false; break; } sc(N_mkdirat,-100,(u64)p.p,0771); if(i!=0&&i!=2)ok=g_add(&A->gm,w,s); } __atomic_store_n(&A->gm_l,0,__ATOMIC_RELEASE); if(!ok)say("msh: no room for the mount %s\n",d); return ok?0:-ENOMEM; }
 static i64 mount(const char*src,const char*dst,const char*type,u64 fl){ if(!arena_have()||mypid()==A->init_pid)return 0; bool share=type&&eq(type,"sharefs"); if((!(fl&0x1000)&&!share)||fl&0x20)return 0; // init's own mounts are made: the whole system lies in one folder
   char s[512],d[512],q[600]; if(!clean(src,s)||!clean(dst,d))return 0; Path a,b; if(tr(s,a)||tr(d,b))return -ENOENT; if(sc(N_faccessat,-100,(u64)a.p,0)||sc(N_faccessat,-100,(u64)b.p,0))return -ENOENT; if(!ns&&eq(s,d))return 0; if(ns){ if(int e=ns_path(s,q,600))return e; char w[600]; if(!ns_path(d,w,600)&&eq(w,q))return 0; } else memcpy(q,s,strlen(s)+1); return ns_add(d,q)?0:-ENOMEM; }
-static i64 umount(const char*dst){ char d[512]; if(!ns||!clean(dst,d))return 0; for(int i=ns->n-1;i>=0;i--)if(eq(ns->x+ns->m[i].t,d)){ for(u32 k=i;k+1<ns->n;k++){ ns->m[k]=ns->m[k+1]; asm volatile(""); } ns->n--; break; } return 0; }
-static i64 pivot(const char*nr){ char d[256],q[600]; if(!arena_have()||mypid()==A->init_pid||!nr||strlen(nr)>200||!clean(nr,d)||!ns_make())return 0; if(eq(d,"/"))return 0; if(int e=ns_path(d,q,600))return e; int l=strlen(d); if(strlen(q)>250)return -ENAMETOOLONG; u32 k=0; for(u32 i=0;i<ns->n;i++){ Mnt m=ns->m[i]; if(m.tl<=l||!under(ns->x+m.t,d,l))continue; m.t+=l; m.tl-=l; ns->m[k++]=m; } ns->n=k; ns->rl=strlen(q); memcpy(ns->r,q,ns->rl+1); return 0; }
+static i64 umount(const char*dst){ char d[512]; if(!ns||!clean(dst,d))return 0; for(int i=ns->n-1;i>=0;i--)if(eq(ns->x+ns->m[i].t,d)){ for(u32 k=i;k+1<ns->n;k++){ ns->m[k]=ns->m[k+1]; asm volatile(""); } ns->n--; ns_chains(); break; } return 0; }
+static i64 pivot(const char*nr){ char d[256],q[600]; if(!arena_have()||mypid()==A->init_pid||!nr||strlen(nr)>200||!clean(nr,d)||!ns_make())return 0; if(eq(d,"/"))return 0; if(int e=ns_path(d,q,600))return e; int l=strlen(d); if(strlen(q)>250)return -ENAMETOOLONG; u32 k=0; for(u32 i=0;i<ns->n;i++){ Mnt m=ns->m[i]; if(m.tl<=l||!under(ns->x+m.t,d,l))continue; m.t+=l; m.tl-=l; ns->m[k++]=m; } ns->n=k; ns_chains(); ns->rl=strlen(q); memcpy(ns->r,q,ns->rl+1); return 0; }
 static const char*name(long n){ switch(n){
 #define C(n,s) case n:return s;
 C(17,"getcwd")C(29,"ioctl")C(34,"mkdirat")C(35,"unlinkat")C(36,"symlinkat")C(38,"renameat")C(40,"mount")C(43,"statfs")C(48,"faccessat")C(49,"chdir")C(53,"fchmodat")C(54,"fchownat")C(56,"openat")C(78,"readlinkat")C(79,"newfstatat")C(80,"fstat")C(134,"sigaction")C(135,"sigprocmask")C(167,"prctl")C(174,"getuid")C(200,"bind")C(203,"connect")C(221,"execve")C(222,"mmap")C(291,"statx")C(439,"faccessat2") } return "call"; }
@@ -61,6 +66,10 @@ static u32 myuid=~0u;
 static u32 real_uid(){ if(myuid==~0u)myuid=(u32)sc(N_getuid); return myuid; }
 struct St{ u64 dev,ino; u32 mode,nlink,uid,gid; u64 rdev; };
 // a pipe with the sticky bit is an input device: the app writes the events into it (see dev.cc); its number is in the lowest bits
+// Two kinds of open files that programs want to see as devices: /dev/ashmem, a file in memory here, and a fence, which Android shows without any type. device() sets the type and says whether it is ashmem, which also has a number (10, 58)
+static bool odd(u32 m,u32 links){ return m&0170000?!links&&(m&0170000)==0100000:true; }
+template<class M> static bool device(u64 fd,M&mode){ char l[48]="/proc/self/fd/",t[24],g[32]; char*w=l+14; int k=0; do t[k++]='0'+fd%10; while(fd/=10); while(k)*w++=t[--k]; *w=0; i64 n=sc(78,-100,(u64)l,(u64)g,31); g[n>0?n:0]=0;
+  if((mode&0170000)==0100000&&pre(g,"/memfd:ashmem")){ mode=020666; return true; } if(!(mode&0170000)&&eq(g,"anon_inode:sync_file"))mode|=0020000; return false; }
 // To whom HarmonyOS has given a folder is kept in an attribute of it. Without that, installs finds the folders of all apps to be root's at every start and gives them away again, one by one.
 static const char OWNER[]="user.droidmony.owner";
 struct Of{ int fd; const char*p; char b[600]; Of(u64 dir,const char*q):fd(-1),p(q){ if(!q||!*q){ fd=(int)dir; p=0; } else if(*q!='/'&&(int)dir!=-100){ char t[12]; int k=0,n=strlen(q); if(n>560){ p=0; return; } memcpy(b,"/proc/self/fd/",14); char*w=b+14; u32 v=(u32)dir; do t[k++]='0'+v%10; while(v/=10); while(k)*w++=t[--k]; *w++='/'; memcpy(w,q,n+1); p=b; } } };
@@ -74,6 +83,7 @@ static u64 inst(){ return arena_have()?A->magic:0; }
 static i64 sun(u64 ad,u64&len,Sun&o,char*path){ path[0]=0; const Sun*s=(const Sun*)ad; if(!ad||len<3||s->fam!=1||s->p[0]!='/')return ad; int n=0; while(n<(int)len-2&&n<108&&s->p[n]){ path[n]=s->p[n]; n++; } path[n]=0; o.fam=1; char*w=o.p; *w++=0; *w++='m'; u64 m=inst(); for(int i=0;i<8;i++)*w++="0123456789abcdef"[m>>(60-4*i)&15]; int k=n; if(k>96){ u64 h=14695981039346656037ul; for(int i=0;i<n;i++)h=(h^(u8)path[i])*1099511628211ul; k=80; memcpy(w+80,"#",1); for(int i=0;i<15;i++)w[81+i]="0123456789abcdef"[h>>(60-4*i)&15]; memcpy(w,path,80); w+=96; } else { memcpy(w,path,k); w+=k; } len=w-(char*)&o; return (i64)&o; }
 static i64 with_sun(long nr,u64*x,int ai,int li){ Sun o; char g[110]; u64 len=x[li]; i64 a=sun(x[ai],len,o,g); u64 y[6]; for(int i=0;i<6;i++)y[i]=x[i]; y[ai]=a; y[li]=len; if(nr==200&&g[0]){ Path p; if(int e=tr(g,p))return e; i64 f=sc(N_openat,-100,(u64)p.p,0101|0200|02000000,0666); if(f==-EEXIST)return -98; if(f<0)return f; sc(N_close,f); } i64 r=sc(nr,y[0],y[1],y[2],y[3],y[4],y[5]); return r; }
 static void unsun(u64 ad,u32*l){ Sun*s=(Sun*)ad; if(!ad||*l<11||s->fam!=1||s->p[0]||s->p[1]!='m'||s->p[10]!='/')return; int n=(int)*l-12; for(int i=0;i<n;i++){ s->p[i]=s->p[i+10]; asm volatile(""); } s->p[n]=0; *l=n+3; }
+bool net_ap_iface(const char*name);
 bool net_socket(u64*x,i64&r),net_send(u64*x,i64&r),net_sendmsg(u64*x,i64&r),net_bind(u64*x,bool conn,i64&r),net_opt(u64*x,i64&r),net_ioctl(u32 cmd,u64 arg,i64&r); i64 net_bpf(int cmd,u32*a,u64 size); void net_name(u64 a,u32*l,bool self);
 void arena_exec(); i64 dev_open(const char*g,int flags); bool dev_ioctl(u64 fd,u32 cmd,u64 arg,i64&r); bool dev_yes(u64 fd);
 // ---- programs ---- a new program is this runtime again, with the HarmonyOS program as its argument
@@ -109,8 +119,19 @@ static i64 go(u64*x);
 alignas(16384) static u32 lone[4096]; static bool lone_ok;
 void lone_page(){ lone[0]=0xd2801d28; lone[1]=0xd4000001; lone[2]=0xd65f03c0; asm volatile("dc cvau,%0; dsb ish; ic ivau,%0; dsb ish; isb"::"r"(lone):"memory"); lone_ok=!sc(N_mprotect,(u64)lone,sizeof lone,5); if(!lone_ok)say("msh: no page of its own for madvise\n"); }  // mov x8,#233; svc #0; ret
 static i64 advise(u64 at,u64 n,u64 what){ if(lone_ok)return ((i64(*)(u64,u64,u64))lone)(at,n,what); return what==4||what==24?-EINVAL:sc(233,at,n,what); }
-static bool from_cwd(u64*x,i64&r){ long nr=x[8]; int i; if(!ns||!ns->rl)return false; switch(nr){ case 43: case 45: case 49: i=0; break; case 33: case 34: case 35: case 48: case 53: case 56: case 78: case 79: case 88: case 291: case 437: case 439: i=1; if((int)x[0]!=-100)return false; break; default: return false; }
-  const char*g=(const char*)x[i]; if(!g||!g[0]||g[0]=='/')return false; char c[1100]; i64 n=sc(17,(u64)c,500); if(n<=1||c[0]!='/')return false; n=back(c,n-1); int l=strlen(g); if(n+l+2>(i64)sizeof c||l>500)return false; if(c[n-1]!='/')c[n++]='/'; memcpy(c+n,g,l+1); u64 y[9]; for(int k=0;k<9;k++)y[k]=x[k]; y[i]=(u64)c; r=go(y); return true; }
+static bool from_cwd(u64*x,i64&r){ long nr=x[8]; int i; bool pivoted=ns&&ns->rl;
+  switch(nr){
+  case 43: case 45: case 49: if(!pivoted)return false; i=0; break;
+  case 33: case 34: case 35: case 53: case 78: case 88: case 437: if(!pivoted)return false; [[fallthrough]];
+  case 48: case 56: case 79: case 291: case 439:
+    if((int)x[0]!=-100||(!pivoted&&nr==N_openat&&(x[2]&(3|0100|01000))))return false;
+    i=1; break;
+  default: return false; }
+  const char*g=(const char*)x[i]; if(!g||!g[0]||g[0]=='/'||(!pivoted&&!pre(g,"system/")))return false;
+  char c[1100]; i64 n=sc(17,(u64)c,500); if(n<=1||c[0]!='/')return false; n=back(c,n-1);
+  // Services can inherit the chipset sandbox as their working directory without a pivoted root.
+  if(!pivoted){ c[n]=0; if(!eq(c,"/mnt/sandbox/chipset")||dotdot(g)||sc(N_faccessat,-100,(u64)g,0)!=-ENOENT)return false; n=1; }
+  int l=strlen(g); if(n+l+2>(i64)sizeof c||l>500)return false; if(c[n-1]!='/')c[n++]='/'; memcpy(c+n,g,l+1); u64 y[9]; for(int k=0;k<9;k++)y[k]=x[k]; y[i]=(u64)c; r=go(y); return true; }
 static bool profile_path(const char*g){ return pre(g,"/data/service/el1/public/profiles")&&(!g[33]||g[33]=='/'); }
 static bool fd_is_profile(u64 fd,const char*rel=0){ char l[48],g[512]; memcpy(l,"/proc/self/fd/",14); *num(l+14,fd)=0; i64 n=sc(N_readlinkat,-100,(u64)l,(u64)g,500); if(n<=0)return false; g[n]=0; n=back(g,n); g[n]=0; if(rel&&rel[0]){ if(g[n-1]!='/')g[n++]='/'; int rl=strlen(rel); if(n+rl>=512)return false; memcpy(g+n,rel,rl+1); } return profile_path(g); }
 static bool is_profile_target(i64 dirfd,const char*p,const char*orig){ if(pre(p,root))return profile_path(p+rootlen); return dirfd>=0&&orig&&orig[0]!='/'&&fd_is_profile((u64)dirfd,orig); }
@@ -126,7 +147,25 @@ static bool shares_data(const char*dir){
   Path data; u64 a[16],b[16]; // arm64 struct stat starts with st_dev
   return !tr("/data",data)&&!sc(79,-100,(u64)dir,(u64)a,0)&&!sc(79,-100,(u64)data.p,(u64)b,0)&&a[0]==b[0];
 }
-static i64 go(u64*x){ long nr=x[8]; if(i64 r;from_cwd(x,r))return r; switch(nr){
+// The guest joins hostapd stations with DHCP names by MAC. Let it read
+// Android's snapshot for the active AP only. Never redirect lease writes.
+static bool ap_leases(u64*x){
+  switch(x[8]){
+    case N_openat: if(x[2]&(3|0100|01000))return false; break;
+    case N_faccessat: case 439: if(x[2]&2)return false; break;
+    case N_readlinkat: case 79: case 291: break; // realpath, newfstatat, statx
+    default: return false;
+  }
+  const char*g=(const char*)x[1];
+  static const char prefix[]="/data/service/el1/public/dhcp/dhcpd_lease.lease.";
+  return g&&(!ns||!ns->rl)&&pre(g,prefix)&&net_ap_iface(g+sizeof(prefix)-1);
+}
+static i64 go(u64*x){ long nr=x[8]; if(i64 r;from_cwd(x,r))return r;
+  if(ap_leases(x)){
+    u64 y[9]; memcpy(y,x,sizeof y); y[1]=(u64)"/dev/msh/hotspot_clients";
+    return go(y);
+  }
+  switch(nr){
   case 5: case 6: case 8: case 9: case 11: case 12: case 14: case 15:{ P(0); if(pre((const char*)x[1],"security."))return label(nr,(u64)p0.p,x);  return sc(nr,(u64)p0.p,x[1],x[2],x[3],x[4]); }
   case 7: case 10: return x[1]&&pre((const char*)x[1],"security.")?label(nr,x[0],x):sc(nr,x[0],x[1],x[2],x[3],x[4]);
   case 17:{ i64 r=sc(17,x[0],x[1]); if(r<=0)return r; r=back((char*)x[0],r-1); ((char*)x[0])[r]=0; return r+1; }
@@ -138,7 +177,7 @@ static i64 go(u64*x){ long nr=x[8]; if(i64 r;from_cwd(x,r))return r; switch(nr){
   case 439:{ P(1); i64 r=sc(nr,x[0],(u64)p1.p,x[2],x[3]); if(r!=-ENOSYS||(x[2]&~7ul)||(x[3]&~0x1300ul))return r; if(x[3]&0x1000&&p1.p&&!p1.p[0])return r;
     if(x[3]&0x100){ u8 sb[128]; if(i64 e=sc(79,x[0],(u64)p1.p,(u64)sb,0x100))return e; if(!x[2]||(((St*)sb)->mode&0170000)==0120000)return 0; } return sc(48,x[0],(u64)p1.p,x[2]); }
   case 85:{ u64 c=x[0]; if(c==8||c>11)c=0; else if(c==9)c=7; if(x[0]>9)say("msh: clock %d\n",x[0]); return sc(85,c,x[1]); } // clocks that wake the phone from sleep: Android gives them only to the system, so they run without waking
-  case 88: case 291:{ P(1); i64 r=sc(nr,x[0],(u64)p1.p,x[2],x[3],x[4]); if(nr==291&&!r&&x[2]&0x100&&(((u16*)x[4])[14]&0170000)==0120000&&lent(x[0],p1.p))r=sc(nr,x[0],(u64)p1.p,x[2]&~0x100ul,x[3],x[4]); if(nr==291&&!r)((u64*)x[4])[7]|=0x100000; return r; } // the file system says it can seal files (see dev_ioctl)
+  case 88: case 291:{ P(1); i64 r=sc(nr,x[0],(u64)p1.p,x[2],x[3],x[4]); if(nr==291&&!r&&x[2]&0x100&&(((u16*)x[4])[14]&0170000)==0120000&&lent(x[0],p1.p))r=sc(nr,x[0],(u64)p1.p,x[2]&~0x100ul,x[3],x[4]); if(nr==291&&!r){ u32*v=(u32*)x[4]; ((u64*)v)[7]|=0x100000; u16&m=((u16*)v)[14]; if(x[2]&0x1000&&p1.p&&!*p1.p&&odd(m,v[4])){ if(device(x[0],m))v[32]=10,v[33]=58; } } return r; } // the file system says it can seal files (see dev_ioctl)
   case 54:{ P(1); i64 r=sc(N_faccessat,x[0],(u64)p1.p,0); u8 sb[128]; if(!r&&!sc(79,x[0],(u64)p1.p,(u64)sb,x[4]&0x1100))give(Of(x[0],p1.p),(u64)sb,(u32)x[2],(u32)x[3]); return r; } case 55:{ u8 sb[128]; if(!sc(N_fstat,x[0],(u64)sb))give(Of(x[0],0),(u64)sb,(u32)x[1],(u32)x[2]); return 0; } case 52:{ u64 m=x[1]; if((m&0700)!=0700){ u8 sb[128]; if(!sc(N_fstat,x[0],(u64)sb)&&(((St*)sb)->mode&0170000)==0040000&&fd_is_profile(x[0]))m|=0700; } return sc(52,x[0],m); }
   case 36:{ P(0); P(2); return sc(36,(u64)p0.p,x[1],(u64)p2.p); }
   case 37: case 38: case 276:{ P(1); P(3); return sc(nr,x[0],(u64)p1.p,x[2],(u64)p3.p,x[4]); }
@@ -167,10 +206,10 @@ static i64 go(u64*x){ long nr=x[8]; if(i64 r;from_cwd(x,r))return r; switch(nr){
     if(g&&(pre(g,"/dev/")||pre(g,"/sys/fs/selinux/")||pre(g,"/proc/"))){ i64 r=dev_open(g,(int)x[2]); if(r!=-ENOENT)return r; } Path p1; if(int e=tr(g,p1,(x[2]&3)!=0))return e; return sc(56,x[0],(u64)p1.p,x[2],x[3]); }
   case 437:{ P(1); return sc(437,x[0],(u64)p1.p,x[2],x[3]); }
   case 78:{ const char*g=(const char*)x[1]; if(eq(g,"/proc/self/exe")){ extern const char*prog; u64 l=strlen(prog); if(l>x[3])l=x[3]; memcpy((void*)x[2],prog,l); return l; } P(1); if(lent(x[0],p1.p))return -EINVAL; i64 r=sc(78,x[0],(u64)p1.p,x[2],x[3]); return r>0?back((char*)x[2],r):r; }
-  case 79:{ P(1); i64 r=sc(79,x[0],(u64)p1.p,x[2],x[3]); if(!r&&x[3]&0x100&&(((St*)x[2])->mode&0170000)==0120000&&lent(x[0],p1.p))r=sc(79,x[0],(u64)p1.p,x[2],x[3]&~0x100ul); return own(r,x[2],Of(x[0],p1.p)); } case 80:{ i64 r=own(sc(80,x[0],x[1]),x[1],Of(x[0],0)); St*s=(St*)x[1]; if(!r&&s&&((!s->nlink&&(s->mode&0170000)==0100000)||!(s->mode&0170000))){ char l[48]="/proc/self/fd/",t[24]; char*w=l+14; int k=0; u64 v=x[0]; do t[k++]='0'+v%10; while(v/=10); while(k)*w++=t[--k]; *w=0; char g[32]; i64 n=sc(78,-100,(u64)l,(u64)g,31); g[n>0?n:0]=0; if((s->mode&0170000)==0100000&&pre(g,"/memfd:ashmem")){ s->mode=020666; s->rdev=10<<8|58; } else if(!(s->mode&0170000)&&eq(g,"anon_inode:sync_file")){ s->mode|=0020000; } } return r; } // libutils wants /dev/ashmem as a device; Flutter OHOS checks S_ISCHR on anon_inode:sync_file
-  case 72: case 73: case 22: case 133: case 137:{ const u64 keep=(1ul<<30)|(pac_trap?(1ul<<3):0ul); int i=nr==133?0:nr==137?0:nr==72?5:nr==73?3:4; if(nr==72){ u64*q=(u64*)x[5]; if(!q||!q[0])return sc(72,x[0],x[1],x[2],x[3],x[4],x[5]); u64 m=*(u64*)q[0]&~keep; u64 n[2]={(u64)&m,q[1]}; return sc(72,x[0],x[1],x[2],x[3],x[4],(u64)n); } if(!x[i])return sc(nr,x[0],x[1],x[2],x[3],x[4],x[5]); u64 m=*(u64*)x[i]&~(nr==137?0ul:keep); u64 y[6]={x[0],x[1],x[2],x[3],x[4],x[5]}; y[i]=(u64)&m; return sc(nr,y[0],y[1],y[2],y[3],y[4],y[5]); }
-  case 134:{ const u64 keep=(1ul<<30)|(pac_trap?(1ul<<3):0ul); if(x[0]==31){ if(x[2])memset((void*)x[2],0,32); return 0; } if(pac_trap&&x[0]==4){ u64 was[4]; memcpy(was,own_ill,32); if(x[1])memcpy(own_ill,(void*)x[1],32); if(x[2])memcpy((void*)x[2],was,32); return 0; } if(!x[1])return sc(134,x[0],0,x[2],x[3]); u64 a[4]; memcpy(a,(void*)x[1],32); a[3]&=~keep; return sc(134,x[0],(u64)a,x[2],x[3]); }
-  case 135:{ const u64 keep=(1ul<<30)|(pac_trap?(1ul<<3):0ul); if(!x[1])return sc(135,x[0],0,x[2],x[3]); u64 m=*(u64*)x[1]; if(x[0]!=1)m&=~keep; return sc(135,x[0],(u64)&m,x[2],x[3]); }
+  case 79:{ P(1); i64 r=sc(79,x[0],(u64)p1.p,x[2],x[3]); if(!r&&x[3]&0x100&&(((St*)x[2])->mode&0170000)==0120000&&lent(x[0],p1.p))r=sc(79,x[0],(u64)p1.p,x[2],x[3]&~0x100ul); r=own(r,x[2],Of(x[0],p1.p)); St*s=(St*)x[2]; if(!r&&x[3]&0x1000&&p1.p&&!*p1.p&&odd(s->mode,s->nlink)&&device(x[0],s->mode))s->rdev=10<<8|58; return r; } case 80:{ i64 r=own(sc(80,x[0],x[1]),x[1],Of(x[0],0)); St*s=(St*)x[1]; if(!r&&s&&odd(s->mode,s->nlink)){ if(device(x[0],s->mode))s->rdev=10<<8|58; } return r; } // libutils wants /dev/ashmem as a device; Flutter OHOS checks S_ISCHR on anon_inode:sync_file
+  case 72: case 73: case 22: case 133: case 137:{ const u64 keep=keep_sigs(); int i=nr==133?0:nr==137?0:nr==72?5:nr==73?3:4; if(nr==72){ u64*q=(u64*)x[5]; if(!q||!q[0])return sc(72,x[0],x[1],x[2],x[3],x[4],x[5]); u64 m=*(u64*)q[0]&~keep; u64 n[2]={(u64)&m,q[1]}; return sc(72,x[0],x[1],x[2],x[3],x[4],(u64)n); } if(!x[i])return sc(nr,x[0],x[1],x[2],x[3],x[4],x[5]); u64 m=*(u64*)x[i]&~(nr==137?0ul:keep); u64 y[6]={x[0],x[1],x[2],x[3],x[4],x[5]}; y[i]=(u64)&m; return sc(nr,y[0],y[1],y[2],y[3],y[4],y[5]); }
+  case 134:{ const u64 keep=keep_sigs(); if(x[0]==31){ if(x[2])memset((void*)x[2],0,32); return 0; } if(pac_trap&&x[0]==4){ u64 was[4]; memcpy(was,own_ill,32); if(x[1])memcpy(own_ill,(void*)x[1],32); if(x[2])memcpy((void*)x[2],was,32); return 0; } if(!x[1])return sc(134,x[0],0,x[2],x[3]); u64 a[4]; memcpy(a,(void*)x[1],32); a[3]&=~keep; return sc(134,x[0],(u64)a,x[2],x[3]); }
+  case 135:{ const u64 keep=keep_sigs(); if(!x[1])return sc(135,x[0],0,x[2],x[3]); u64 m=*(u64*)x[1]; if(x[0]!=1)m&=~keep; return sc(135,x[0],(u64)&m,x[2],x[3]); }
   case 90:{ if(x[1]){ u32*d=(u32*)x[1]; bool r=ids.e==0; for(int i=0;i<2;i++){ d[i*3]=r?~0u:0; d[i*3+1]=r?~0u:0; d[i*3+2]=0; } } else *(u32*)x[0]=0x20080522; return 0; } case 91: return 0;
   case 170: return x[0]?-EPERM:0; // the zone the kernel is told is for nobody here, but HarmonyOS takes its own only if that worked; the clock itself is Android's
   case 140:{ i64 r=rank(x[0],x[1],(i32)x[2]); return r==-EPERM||r==-13?0:r; } case 119: return real_time(x[0],(u32)x[1],sc(119,x[0],x[1],x[2])); case 103: case 118:{ i64 r=sc(nr,x[0],x[1],x[2]); return r==-EPERM||r==-13?0:r; } case 142: say("msh: %d asks for a restart (%x)\n",(u64)mypid(),x[2]); if(arena_have()&&A->init_pid){ if(A->init_pid==mypid())sc(N_exit_group,(u32)x[2]==0x4321fedc?43:42); sc(129,A->init_pid,9); } return 0; // the end of init is the app's sign to start again

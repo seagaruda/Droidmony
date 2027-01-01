@@ -579,6 +579,9 @@
     <string name="wide">Wide</string>
     <string name="widest">Widest</string>
     <string name="full_screen">Full screen</string>
+    <string name="display_size">Size of texts and symbols</string>
+    <string name="small">Small</string>
+    <string name="large">Large</string>
     <string name="also_beside_the_camera">Also beside the camera</string>
     <string name="camera_cutout">Camera cutout</string>
     <string name="cutout_auto">Phone</string>
@@ -591,6 +594,10 @@
     <string name="as_the_model">As the model</string>
     <string name="bright_parts_of_photos_and">Bright parts of photos and films shine (on trial)</string>
     <string name="keep_the_screen_on">Keep the screen on</string>
+    <string name="web_pages">Web pages</string>
+    <string name="web_pages_note">For trying, if web pages in HarmonyOS stay black or look wrong. Counts from the next start.</string>
+    <string name="draw_with">Draw with</string>
+    <string name="as_harmonyos_has_it">Automatic</string>
     <string name="pip_short">PiP</string>
     <string name="picture_in_picture">Picture-in-picture</string>
     <string name="devices">Devices</string>
@@ -610,6 +617,8 @@
     <string name="deeper">Deeper</string>
     <string name="parameters">Parameters</string>
     <string name="the_original_of_a_changed">The original of a changed file is kept</string>
+    <string name="mali_compatibility_mode">Mali compatibility mode</string>
+    <string name="mali_compatibility_mode_note">Only for a phone on which HarmonyOS does not start or the picture stops. Counts from the next start.</string>
     <string name="developer_mode">Developer mode</string>
     <string name="from_the_next_start">From the next start</string>
     <string name="huaweis_own_recovery_restart_factory">HUAWEI\'s own recovery: restart, factory reset.</string>
@@ -659,6 +668,12 @@
     <string name="n_3_fingers">3 fingers</string>
     <string name="button">Button</string>
     <string name="both">Both</string>
+    <string name="background">Background</string>
+    <string name="background_note">Applies to Droidmony itself. Picture-in-picture counts as on screen.</string>
+    <string name="background_running">Run in background</string>
+    <string name="background_running_note">Keep the foreground service active while another app is in front</string>
+    <string name="background_audio">Background playback</string>
+    <string name="background_audio_note">Keep playing HarmonyOS sound while Droidmony is in the background</string>
     <string name="androids_permissions">Android\'s permissions</string>
     <string name="location_is_only_for_the">Location is only for the name of the Wi-Fi network: Android tells it to no app without.</string>
     <string name="limited_harmonyos_can_stop_with">Limited: HarmonyOS can stop with the screen off</string>
@@ -735,6 +750,8 @@
         <item quantity="other">Begins in %1$s seconds</item>
     </plurals>
     <string name="harmonyos_could_not_be_started">HarmonyOS could not be started</string>
+    <string name="harmonyos_was_ended_twice">HarmonyOS was ended twice</string>
+    <string name="android_has_probably_ended_it">Android has probably ended HarmonyOS because it runs many programs, so it was not started again. Lift the “Limit on processes” in Droidmony\'s settings, then try again.</string>
     <string name="the_gpu_cannot_be_used">HarmonyOS cannot draw its screen, because the GPU driver does not support the GPU of the phone. A newer Droidmony may support it.</string>
     <!-- %1$s: maker and name of the chip -->
     <string name="the_gpu_driver_does_not">The GPU driver in Droidmony does not support the GPU of the %1$s.</string>
@@ -781,6 +798,7 @@
     <string name="no_permissions_requested">No special permissions requested</string>
     <string name="grant_acl_permissions">Grant declared ACL permissions</string>
     <string name="grant_acl_permissions_note">Turn off to grant normal permissions only when Droidmony signs this package.</string>
+    <string name="signed_by_droidmony_it_is_another">HarmonyOS takes a package signed by Droidmony for another app. It cannot update an installed app that has its original signature.</string>
     <string name="too_many_entries_in_app">Too many packages inside the .app archive</string>
     <!-- %1$s: comma-separated filenames of skipped modules -->
     <string name="skipped_modules_for_other_devices">Skipped modules for other devices: %1$s</string>
@@ -800,4 +818,6 @@
     <string name="droidmony_in_harmonyos_there">Installed; tap to open</string>
     <string name="this_name_is_reserved">%1$s is the name of Droidmony\'s own app</string>
     <string name="there_is_already_one">There is already something with this name</string>
+    <string name="sync_hotspot">Sync personal hotspot (Shizuku)</string>
+    <string name="sync_hotspot_note">Allow this container to control the Android hotspot and see connected devices’ names, IP addresses and MAC addresses when available. Android keeps its hotspot settings. Turning it off disconnects clients.</string>
 </resources>

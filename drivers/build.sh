@@ -5,7 +5,7 @@ set -e; cd "$(dirname "$0")/.."; . tools/env.sh; need "the headers" "$SYSROOT/in
 S=$SYSROOT; O=build/vendor/lib64; T=build/o/drivers; mkdir -p $O/passthrough/indirect $O/hw $T
 H="-target aarch64-linux-musl -nostdinc -isystem $S/cl -isystem $S/include -fno-stack-protector"; X="-target aarch64-linux-musl -nostdinc -nostdinc++ -isystem $S/cl -isystem $S/include"
 F="clang++ $X -I$S/vulkan -Idrivers -Iprotocol -march=armv8.2-a -mno-outline-atomics -O2 -fPIC -fno-exceptions -fno-rtti -fno-stack-protector -fno-threadsafe-statics -fvisibility=hidden -std=c++20 -Wall -Wno-unused -Wno-missing-field-initializers -Wno-parentheses"
-L="$LINK -shared -Bsymbolic --eh-frame-hdr -z max-page-size=16384"
+L="$LINK -shared -s -Bsymbolic --eh-frame-hdr -z max-page-size=16384"
 
 # empty libraries with the names the drivers use
 names() { l=$1; shift; { printf '.text\n'; for y in "$@"; do printf '.globl %s\n.type %s,%%function\n%s: ret\n' $y $y $y; done; } > $T/$l.s; clang -target aarch64-linux-musl -c $T/$l.s -o $T/$l.o; $L -soname $l $T/$l.o -o $T/$l; }
@@ -44,11 +44,11 @@ $F -c drivers/camera/camera.cc -o $T/camera.o; $L -soname libdistributed_camera_
 
 # small programs: hdfload asks for the camera host at every start, msh_zone keeps time zone and battery, msh_follow the network, msh_notes the notifications
 printf '.text\n.globl _start\n_start: mov x29,#0\nmov x30,#0\nldr x1,[sp]\nadd x2,sp,#8\nadrp x0,main\nadd x0,x0,:lo12:main\nmov x3,#0\nmov x4,#0\nmov x5,#0\nbl __libc_start_main\n' > $T/start.s; clang -target aarch64-linux-musl -c $T/start.s -o $T/start.o
-program() { clang $H -O1 -fPIC -Wall -Wno-empty-body -c drivers/helpers/$1.c -o $T/$1.o; $LINK -pie -dynamic-linker /lib/ld-musl-aarch64.so.1 $T/start.o $T/$1.o $3 $S/lib/libc.so -o build/$2; }
+program() { clang $H -O1 -fPIC -Wall -Wno-empty-body -c drivers/helpers/$1.c -o $T/$1.o; $LINK -pie -s -dynamic-linker /lib/ld-musl-aarch64.so.1 $T/start.o $T/$1.o $3 $S/lib/libc.so -o build/$2; }
 program hdfload hdfload $T/libhdi.z.so; program zone msh_zone; program follow msh_follow
-$F -c drivers/helpers/notes.cc -o $T/notes.o; $LINK -pie -dynamic-linker /lib/ld-musl-aarch64.so.1 $T/start.o $T/notes.o $S/lib/libc.so -o build/msh_notes
+$F -c drivers/helpers/notes.cc -o $T/notes.o; $LINK -pie -s -dynamic-linker /lib/ld-musl-aarch64.so.1 $T/start.o $T/notes.o $S/lib/libc.so -o build/msh_notes
 
 # the developer mode's switch, and what the firmware's own recovery program finds instead of a device
-clang $H -O1 -fPIC -fvisibility=hidden -Wall -c chip/teec.c -o $T/teec.o; $LINK -shared -z max-page-size=16384 -soname libteec.so --no-undefined $T/teec.o $S/lib/libc.so -o build/libteec.so
-$F -c drivers/recovery/shim.cc -o $T/recovery.o; $LINK -shared -z max-page-size=16384 -soname libmsh_recovery.so --no-undefined $T/recovery.o $T/libutils.z.so $T/libc++.so $S/lib/libc.so -o build/libmsh_recovery.so
+clang $H -O1 -fPIC -fvisibility=hidden -Wall -c chip/teec.c -o $T/teec.o; $LINK -shared -s -z max-page-size=16384 -soname libteec.so --no-undefined $T/teec.o $S/lib/libc.so -o build/libteec.so
+$F -c drivers/recovery/shim.cc -o $T/recovery.o; $LINK -shared -s -z max-page-size=16384 -soname libmsh_recovery.so --no-undefined $T/recovery.o $T/libutils.z.so $T/libc++.so $S/lib/libc.so -o build/libmsh_recovery.so
 find $O build/hdfload build/msh_* build/lib*.so -type f | wc -l | xargs echo "files built:"

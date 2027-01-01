@@ -6,17 +6,15 @@ import android.content.Intent
 import android.content.ServiceConnection
 import android.content.pm.PackageManager
 import android.net.Uri
-import android.os.Build
-import android.os.Bundle
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
-import moe.shizuku.api.BinderContainer
 import rikka.shizuku.Shizuku
 import rikka.shizuku.ShizukuProvider
+import rikka.sui.Sui
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
@@ -24,7 +22,6 @@ import java.util.concurrent.TimeUnit
 object ShizukuBridge {
     const val SHIZUKU_PKG = "moe.shizuku.privileged.api"
     const val SHIZUKU_URL = "https://github.com/HSSkyBoy/Shizuku"
-    private const val EXTRA_BINDER = "moe.shizuku.privileged.api.intent.extra.BINDER"
     private const val REQ_CODE = 0x5348
 
     enum class Status { NOT_INSTALLED, NOT_RUNNING, NEEDS_PERMISSION, READY }
@@ -33,6 +30,8 @@ object ShizukuBridge {
     @Volatile private var primary = false
     @Volatile private var initialized = false
     @Volatile private var receiverRegistered = false
+    @Volatile private var suiChecked = false
+    @Volatile private var suiSeen = false
     @Volatile private var service: IPrivilegedService? = null
     @Volatile private var binding: CountDownLatch? = null
     private val lock = Any()
@@ -86,6 +85,7 @@ object ShizukuBridge {
             initialized = true
             app = appCtx
             primary = isPrimary
+            if (Sui.isSui()) suiSeen = true
             try {
                 Shizuku.addBinderReceivedListenerSticky(receivedListener)
                 Shizuku.addBinderDeadListener(deadListener)
@@ -97,61 +97,53 @@ object ShizukuBridge {
         if (!isPrimary) syncBinder(appCtx)
     }
 
+    private fun safePingBinder(): Boolean = try {
+        Shizuku.pingBinder()
+    } catch (_: Throwable) {
+        false
+    }
+
     /**
-     * Pulls the Shizuku binder into non-provider processes (such as :home) without gating on PackageManager
-     * visibility (so Hide My Applist, Sui, and OEM app-list restrictions cannot block binder delivery) and
-     * registers ShizukuProvider's broadcast receiver at most once to avoid receiver leaks.
+     * Retries Sui attachment after binder death when Sui has been seen (in either process) and, in
+     * non-provider processes (such as :home) where Sui was not seen, calls
+     * ShizukuProvider.requestBinderForNonProviderProcess once without PackageManager gating (so Hide
+     * My Applist and OEM app-list restrictions cannot block binder delivery) to avoid receiver leaks.
      */
     @JvmStatic fun syncBinder(context: Context) {
-        if (primary || Shizuku.pingBinder()) return
+        if (safePingBinder() || (primary && !suiSeen && !Sui.isSui())) return
         val appCtx = context.applicationContext ?: context
         synchronized(syncLock) {
-            if (Shizuku.pingBinder()) return
+            if (safePingBinder()) return
             try {
-                if (!receiverRegistered) {
-                    ShizukuProvider.requestBinderForNonProviderProcess(appCtx)
-                    receiverRegistered = true
-                    if (Shizuku.pingBinder()) bump()
-                } else {
-                    pullBinder(appCtx)
+                if (Sui.isSui()) suiSeen = true
+                if (suiSeen || (!primary && !suiChecked)) {
+                    suiChecked = true
+                    if (Sui.init(appCtx.packageName)) {
+                        suiSeen = true
+                        return
+                    }
+                    if (suiSeen) return
                 }
+                if (primary || receiverRegistered) return
+                ShizukuProvider.requestBinderForNonProviderProcess(appCtx)
+                receiverRegistered = true
             } catch (e: Throwable) {
                 android.util.Log.w("msh", "shizuku syncBinder: $e")
             }
         }
     }
 
-    @Suppress("DEPRECATION", "RestrictedApi")
-    private fun pullBinder(context: Context) {
-        val uri = Uri.parse("content://${context.packageName}.shizuku")
-        val reply = try {
-            context.contentResolver.call(uri, ShizukuProvider.METHOD_GET_BINDER, null, Bundle())
-        } catch (_: Throwable) {
-            null
-        } ?: return
-        reply.classLoader = BinderContainer::class.java.classLoader
-        val container = if (Build.VERSION.SDK_INT >= 33) {
-            reply.getParcelable(EXTRA_BINDER, BinderContainer::class.java)
-        } else {
-            reply.getParcelable(EXTRA_BINDER)
-        }
-        val binder = container?.binder ?: return
-        if (binder.pingBinder()) {
-            Shizuku.onBinderReceived(binder, context.packageName)
-            bump()
-        }
-    }
-
     @JvmStatic fun isInstalled(context: Context): Boolean {
+        if (suiSeen || Sui.isSui()) return true
         val pm = context.packageManager
-        try { if (pm.getPackageInfo(SHIZUKU_PKG, 0) != null) return true } catch (_: Throwable) { }
-        try { if (pm.getApplicationInfo(SHIZUKU_PKG, 0) != null) return true } catch (_: Throwable) { }
-        try { if (pm.getPermissionInfo(ShizukuProvider.PERMISSION, 0) != null) return true } catch (_: Throwable) { }
+        try { pm.getPackageInfo(SHIZUKU_PKG, 0); return true } catch (_: Throwable) { }
+        try { pm.getApplicationInfo(SHIZUKU_PKG, 0); return true } catch (_: Throwable) { }
+        try { pm.getPermissionInfo(ShizukuProvider.PERMISSION, 0); return true } catch (_: Throwable) { }
         return false
     }
 
     @JvmStatic fun peekStatus(context: Context): Status = try {
-        if (Shizuku.pingBinder() && !Shizuku.isPreV11()) {
+        if (safePingBinder() && !Shizuku.isPreV11()) {
             if (Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED) Status.READY else Status.NEEDS_PERMISSION
         } else if (isInstalled(context)) {
             Status.NOT_RUNNING
@@ -164,21 +156,27 @@ object ShizukuBridge {
     }
 
     @JvmStatic fun status(context: Context): Status {
-        if (!Shizuku.pingBinder()) syncBinder(context)
+        if (!safePingBinder()) syncBinder(context)
         return peekStatus(context)
     }
 
     @JvmStatic fun isReady(): Boolean = try {
         val ctx = app
-        if (!primary && ctx != null && !Shizuku.pingBinder()) syncBinder(ctx)
-        Shizuku.pingBinder() && !Shizuku.isPreV11() && Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED
+        if (ctx != null && !safePingBinder() && (!primary || suiSeen || Sui.isSui())) syncBinder(ctx)
+        safePingBinder() && !Shizuku.isPreV11() && Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED
+    } catch (_: Throwable) {
+        false
+    }
+
+    @JvmStatic fun isShell(): Boolean = try {
+        isReady() && Shizuku.getUid() == 2000
     } catch (_: Throwable) {
         false
     }
 
     @JvmStatic fun requestPermission() {
         try {
-            if (Shizuku.pingBinder() && !Shizuku.isPreV11() && Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED) {
+            if (safePingBinder() && !Shizuku.isPreV11() && Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED) {
                 Shizuku.requestPermission(REQ_CODE)
             }
         } catch (e: Throwable) {
@@ -187,10 +185,20 @@ object ShizukuBridge {
     }
 
     @JvmStatic fun openShizuku(context: Context) {
+        if (suiSeen || Sui.isSui()) return
         val launch = try { context.packageManager.getLaunchIntentForPackage(SHIZUKU_PKG) } catch (_: Throwable) { null }
         val intent = launch ?: Intent(Intent.ACTION_VIEW, Uri.parse(SHIZUKU_URL))
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         try { context.startActivity(intent) } catch (e: Throwable) { android.util.Log.w("msh", "openShizuku: $e") }
+    }
+
+    private fun userServiceArgs(ctx: Context): Shizuku.UserServiceArgs {
+        val vc = try { ctx.packageManager.getPackageInfo(ctx.packageName, 0).longVersionCode.toInt() } catch (_: Throwable) { 1 }
+        return Shizuku.UserServiceArgs(ComponentName(ctx.packageName, PrivilegedService::class.java.name))
+            .daemon(false)
+            .processNameSuffix("shizuku")
+            .debuggable(false)
+            .version(vc)
     }
 
     fun ensureService(): IPrivilegedService? {
@@ -207,12 +215,7 @@ object ShizukuBridge {
             } else {
                 latch = CountDownLatch(1)
                 binding = latch
-                val vc = try { ctx.packageManager.getPackageInfo(ctx.packageName, 0).longVersionCode.toInt() } catch (_: Throwable) { 1 }
-                val args = Shizuku.UserServiceArgs(ComponentName(ctx.packageName, PrivilegedService::class.java.name))
-                    .daemon(false)
-                    .processNameSuffix("shizuku")
-                    .debuggable(false)
-                    .version(vc)
+                val args = userServiceArgs(ctx)
                 try {
                     Shizuku.bindUserService(args, conn)
                 } catch (e: Throwable) {
@@ -252,10 +255,8 @@ object ShizukuBridge {
             binding = null
         }
         try {
-            if (Shizuku.pingBinder()) {
-                val args = Shizuku.UserServiceArgs(ComponentName(ctx.packageName, PrivilegedService::class.java.name))
-                    .processNameSuffix("shizuku")
-                Shizuku.unbindUserService(args, conn, true)
+            if (safePingBinder()) {
+                Shizuku.unbindUserService(userServiceArgs(ctx), conn, true)
             }
         } catch (_: Throwable) { }
     }

@@ -26,7 +26,9 @@ object Limits {
     private fun property(n: String) = try { get?.invoke(null, n) as? String ?: "" } catch (_: Exception) { "" }
     fun developer(c: Context) = Settings.Global.getInt(c.contentResolver, Settings.Global.DEVELOPMENT_SETTINGS_ENABLED, 0) != 0
     /** What the switch is called on this phone, in its language; null: this phone's settings have none (Android 12 and 13, and some makers'). */
-    fun switchName(c: Context): String? = try { val r = c.createPackageContext("com.android.settings", 0).resources; r.getIdentifier("disable_phantom_process_monitor_title", "string", "com.android.settings").let { if (it != 0) r.getString(it) else null } } catch (_: Exception) { null }
+    fun switchName(c: Context): String? { val l = c.resources.configuration.locales.toLanguageTags(); return (switch?.takeIf { it.first == l } ?: (l to lookUp(c)).also { switch = it }).second }
+    @Volatile private var switch: Pair<String, String?>? = null // the languages and the name in them: loading the settings' texts is slow
+    private fun lookUp(c: Context): String? = try { val r = c.createPackageContext("com.android.settings", 0).resources; r.getIdentifier("disable_phantom_process_monitor_title", "string", "com.android.settings").let { if (it != 0) r.getString(it) else null } } catch (_: Exception) { null }
     /** For a phone without the switch, from a computer: the switch's value, the number itself for Android 12, kept from being set back, and a readback of both. */
     const val ADB = droidmony.Phantom.ADB
     val adbHint = droidmony.Phantom.hint(Build.MANUFACTURER, Build.BRAND)

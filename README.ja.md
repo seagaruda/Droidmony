@@ -16,7 +16,7 @@
 
 ---
 
-Droidmonyは、HUAWEI純正のHarmonyOS 7をAndroidスマホで起動します。プログラムはスマホのCPUで直接動き、カーネルの役目はDroidmonyのランタイムが引き受けます。Pura 70 Pro+のHarmonyOSに加えて、MateBook ProのデスクトップHarmonyOSも動きます。
+Droidmonyは、HUAWEI純正のHarmonyOS 7をAndroidスマホで起動します。プログラムはスマホのCPUで直接動き、カーネルの役目はDroidmonyのランタイムが引き受けます。Pura 80 UltraのHarmonyOSに加えて、MateBook ProのデスクトップHarmonyOSも動きます。
 
 > **開発中です。** 動かない機能や表示の不具合が残っています。Snapdragon搭載スマホに対応しています。Mali・ImmortalisのGPUは試験中です（[一覧](docs/mali.md)）。
 
@@ -45,7 +45,7 @@ Droidmonyは、HUAWEI純正のHarmonyOS 7をAndroidスマホで起動します�
 - **カメラの撮影モード。** ポートレート、夜景、プロの各モードで撮っても、通常の写真と同じ仕上がりになります。
 - **HDR。** オンにできますが、まだ試験中です。
 - **複数コンテナの同時起動。** コンテナはいくつでも作れますが、動かせるのは1つずつです。
-- **ほかの機種のファームウェア。** 試したのはPura 70 Pro+とMateBook Proだけです。
+- **ほかの機種のファームウェア。** 試したのはPura 80 Ultra、Pura 70 Pro+、Mate X7、MatePad AirとMateBook Proだけです。
 
 ## 仕組み
 
@@ -59,10 +59,12 @@ HarmonyOSのプロセスは、1つずつがアプリの中の普通のLinuxプ�
 
 1. [リリース](https://github.com/NarYuki/Droidmony/releases/latest)からAPKをダウンロードして、インストールします。[自分でビルド](docs/building.md)することもできます。
 2. Droidmonyを開き、初回セットアップで電池とプロセス数の制限を外します。HarmonyOSは100個以上のプロセスを使います。
-3. コンテナを作ります。ファームウェアはアプリがHUAWEIのサーバーからダウンロードします（7GB、デスクトップは12GB）。手持ちのアップデートファイルも使えます。
+3. コンテナを作ります。ファームウェアはアプリがHUAWEIのサーバーからダウンロードします（Pura 80 Ultraは13.6GB、Pura 70 Pro+は7.1GB、Mate X7は15.6GB、MatePad Airは9.8GB、デスクトップは12GB）。手持ちのアップデートファイルも使えます。
 4. 起動して、初期設定を進めます。
 
-Android 12以降、カーネル4.19以上が必要です。コンテナの作成には13GB、デスクトップは22GBの空き容量が必要です。
+Android 12以降、カーネル4.19以上が必要です。コンテナの作成にはPura 80 Ultraで17GB（展開後の実使用量は約11GB）、Pura 70 Pro+で13GB、Mate X7で19.5GB、MatePad Airで16GB、デスクトップで22GBの空き容量が必要です。
+
+> **Pura 80 Ultraのパッケージ（約13.6GB）がPura 70 Pro+（約7.1GB）の約2倍ある理由は？** HUAWEI公式のPura 80 Ultra向けHOTAパッケージには、Pura 70 Pro+にない実機専用データが大量に含まれています（3.4GBの`ai_model`パーティション、1.3GBの`anco_hmos` Android互換コンテナと約417MBの`anco_spec`、および約3.6GBのKirin NPU/ISP/GPU専用モデル・キャッシュ群：`aigc`・カメラ`cnnmodel`のうち`xtcode`色彩スタイル以外のモデル・`smartisp`・`vendor/etc/models`・Maleoon `super_cache`）。Droidmonyは展開時にこれらをスキップするため、作成後の実容量は約11GBに収まります。ダウンロード容量を抑えたい場合は、機種選択画面からPura 70 Pro+（約7.1GB）を選べます。
 
 ## 参加する
 

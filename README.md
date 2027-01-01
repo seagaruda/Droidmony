@@ -16,7 +16,7 @@
 
 ---
 
-Droidmony starts HUAWEI's own HarmonyOS 7 on your Android phone. Its programs run directly on the phone's CPU, and Droidmony's runtime takes the kernel's place. Besides the HarmonyOS of the Pura 70 Pro+, it also runs the desktop one of the MateBook Pro.
+Droidmony starts HUAWEI's own HarmonyOS 7 on your Android phone. Its programs run directly on the phone's CPU, and Droidmony's runtime takes the kernel's place. Besides the HarmonyOS of the Pura 80 Ultra, it also runs the desktop one of the MateBook Pro.
 
 > **Work in progress.** Expect rough edges. Snapdragon phones are supported; Mali and Immortalis GPUs are on trial: on a Xiaomi 15T Pro (Dimensity 9400+, Immortalis-G925) it starts, and the lock screen, the home screen and the settings are drawn right, and an Honor 30 Pro (Kirin 990 5G, Mali-G76 MP16) reaches the home screen and runs apps on HarmonyOS 4.2 (Linux 5.10). Other Mali phones are untested: [which Mali GPUs may work, and pictures](docs/mali.md).
 
@@ -45,7 +45,7 @@ These are the next things to work on, in no fixed order. Help is welcome.
 - **Camera modes.** Portrait, night and pro mode take the same picture as photo mode.
 - **HDR.** It can be switched on, but is still on trial.
 - **Several containers running at once.** You can keep many, but only one runs at a time.
-- **Other models.** Only the firmware of the Pura 70 Pro+ and the MateBook Pro has been tried.
+- **Other models.** Only the firmware of the Pura 80 Ultra, the Pura 70 Pro+, the Mate X7, the MatePad Air and the MateBook Pro has been tried.
 
 ## How it works
 
@@ -59,10 +59,12 @@ More in [docs/how-it-works.md](docs/how-it-works.md).
 
 1. Download the APK from the [releases](https://github.com/NarYuki/Droidmony/releases/latest) and install it, or [build it yourself](docs/building.md).
 2. Open Droidmony and lift the limits on battery and processes in its setup. HarmonyOS runs more than 100 processes.
-3. Create a container. The app downloads the firmware from HUAWEI's server (7 GB, or 12 GB for the desktop), or takes an update package you already have.
+3. Create a container. The app downloads the firmware from HUAWEI's server (13.6 GB for the Pura 80 Ultra, 7.1 GB for the Pura 70 Pro+, 15.6 GB for the Mate X7, 9.8 GB for the MatePad Air, or 12 GB for the desktop), or takes an update package you already have.
 4. Start it, and go through the setup guide.
 
-Android 12 and Linux 4.19 or newer are needed. Making a container needs 13 GB of free storage, or 22 GB for the desktop.
+Android 12 and Linux 4.19 or newer are needed. Making a container needs 17 GB of free storage for the Pura 80 Ultra (about 11 GB kept after unpacking), 13 GB for the Pura 70 Pro+, 19.5 GB for the Mate X7, 16 GB for the MatePad Air, or 22 GB for the desktop.
+
+> **Why is the Pura 80 Ultra package (~13.6 GB) nearly twice the size of the Pura 70 Pro+ (~7.1 GB)?** HUAWEI's official HOTA zip for the Pura 80 Ultra bundles extra hardware-specific payloads that the Pura 70 Pro+ lacks: a 3.4 GB on-device `ai_model` partition, a 1.3 GB `anco_hmos` Android compatibility container image (plus ~417 MB of `anco_spec` overlays), and ~3.6 GB of Kirin NPU/ISP/GPU models (`aigc`, camera `cnnmodel` except `xtcode` colour styles, `smartisp`, `vendor/etc/models`, and Maleoon `super_cache`). Droidmony skips these during extraction, so the installed container takes only ~11 GB; if download size matters, you can pick the Pura 70 Pro+ (~7.1 GB) directly in the model selector.
 
 ## Taking part
 

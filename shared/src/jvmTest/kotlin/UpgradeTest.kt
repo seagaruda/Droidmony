@@ -85,6 +85,27 @@ class UpgradeTest {
         val x = Record.read(c); assertEquals("1.1", x[Record.APP]); assertFalse(Upgrade.due(x, "new")); val e = Record.events(x).single(); assertEquals("1.0", e.from); assertEquals("1.1", e.to); assertEquals(7, e.at)
         assertTrue(Upgrade.run(box, null, "1.2", "old", 8, mine = old)); assertEquals("off", r.text("system/etc/init/a.cfg")); assertEquals("firmware b", r.text("system/etc/init/b.cfg")); assertNull(r.text("vendor/etc/more")); assertEquals(2, Record.events(Record.read(c)).size) }
 
+    @Test fun damagedFileList() {
+        val c = firmware("bad-list")
+        Firmware.adjust(c, "phone", old)
+        born(c, "old")
+        val list = File(c, "laid")
+        val good = list.readText()
+        val box = Upgrade.Box(c, "phone", conf("bad-list"))
+        for (invalid in listOf("\u0000".repeat(good.length), "\u0000\n$good", "vendor/../bad", "/bad")) {
+            list.writeText(invalid)
+            val e = assertFailsWith<IOException> { Upgrade.run(box, null, "1.1", "new", 7, mine = new) }
+            assertTrue(e.message!!.contains("laid"))
+            assertEquals(invalid, list.readText())
+            assertEquals("one", c.text("root/vendor/etc/fstab"))
+            assertNull(c.text("original/vendor/etc/fstab"))
+            assertEquals("mine", c.text("root/data/user"))
+        }
+        list.writeText(good)
+        assertTrue(Upgrade.run(box, null, "1.1", "new", 8, mine = new))
+        after(c)
+    }
+
     /** HUAWEI's file of camera names is put aside where it needs SVE, unchanged, and stays away with the next version; one without SVE stays where it is. */
     @Test fun cameraNames() { val p = "vendor/lib64/passthrough/libcamera_vendor_tag_service_1.0.z.so"; val nop = byteArrayOf(0x1f, 0x20, 0x03, 0xd5.toByte()); val cntw = byteArrayOf(0xeb.toByte(), 0xe3.toByte(), 0xa0.toByte(), 0x04)
         assertTrue(Firmware.sve(nop + cntw)); assertFalse(Firmware.sve(nop + nop)); assertFalse(Firmware.sve(byteArrayOf(0, 0) + cntw + byteArrayOf(0, 0))); assertFalse(Firmware.sve(byteArrayOf(1)))
@@ -168,6 +189,53 @@ class UpgradeTest {
         val keptSensor = Firmware.hosts(list(42, ",{\"name\":\"sensor_host\",\"path\":[\"/vendor/bin/hdf_devhost\",\"-i\",\"28\"]}"), list(0, ",{\"name\":\"sensor_host\",\"path\":[\"/vendor/bin/hdf_devhost\",\"-i\",\"12\"]}"))
         assertTrue("sensor_host" in keptSensor && "\"28\"" in keptSensor && "\"12\"" !in keptSensor, keptSensor) }
 
+    @Test fun hotspotUsesTheCurrentFirmwareHost() {
+        val target = "vendor/etc/init.msh.cfg"
+        val dir = "chip_prod/etc/init"
+        fun host(name: String, number: Int) = """{"name":"$name","path":["/vendor/bin/hdf_devhost","-i","$number","-n","$name","-p","-8"],"uid":"wifi_host"}"""
+        fun list(vararg hosts: String) = """{"services":[${hosts.joinToString(",")}]}"""
+        val wifi = host("wifi_host", 12)
+        val ours = list(wifi)
+        val files = arrayOf("root/$target" to ours, "pc/$dir/hdf_devhost.cfg" to "{}")
+        val a = archive("hotspot-a", files = files)
+        val b = archive("hotspot-b", files = files)
+        for ((i, kind) in listOf("phone", "tablet", "pc").withIndex()) {
+            val box = firmware("hotspot-$kind")
+            val ap = host("hostapd_host", 34 + i)
+            val hosts = list(wifi, host("other_host", 16), ap)
+            if (kind == "phone") box.put("root/$dir/hdf_devhost.cfg", hosts) else {
+                box.put("root/$dir/hdf_devhost.cfg", """{"import":["/$dir/split.cfg"]}""")
+                box.put("root/$dir/split.cfg", hosts)
+            }
+            Firmware.adjust(box, kind, a)
+            born(box, "first")
+            repeat(2) { cycle ->
+                if (cycle == 1) Upgrade.run(Upgrade.Box(box, kind, conf(kind)), null, "1.1", "second", 1, mine = b)
+                val root = File(box, "root")
+                assertTrue(Firmware.hasHotspotHost(root), kind)
+                val services = (Json.parse(box.text("root/$target")!!) as Map<*, *>)["services"] as List<*>
+                val service = services.filterIsInstance<Map<*, *>>().single { it["name"] == "hostapd_host" }
+                assertEquals(listOf("/vendor/bin/hdf_devhost", "-i", (34 + i).toString(), "-n", "hostapd_host"), service["path"])
+                assertEquals("wifi_host", service["uid"])
+                assertEquals(true, service["ondemand"])
+            }
+        }
+    }
+
+    @Test fun hotspotSkipsMissingAndInvalidDriverHosts() {
+        val ours = """{"services":[{"name":"wifi_host","path":["/vendor/bin/hdf_devhost","-i","13","-n","wifi_host"]}]}"""
+        val file = "vendor/etc/init.msh.cfg"
+        val box = firmware("no-hotspot")
+        val root = File(box, "root")
+        assertFalse(Firmware.hasHotspotHost(root))
+        for (config in listOf("{}", "broken", ours, ours.replace("wifi_host", "hostapd_host").replace("13", "bad"))) {
+            val service = Firmware.drivers(config) { error("unexpected import") }
+            val result = if (service != null) Firmware.hosts(service, ours) else ours
+            root.put(file, result)
+            assertFalse(Firmware.hasHotspotHost(root))
+        }
+    }
+
     /** A phone's numbers come from the firmware too, from one list or from a file for each host; a host it does not have is not started. */
     @Test fun phone() { fun host(n: String, i: Int, more: String = "") = "{\"name\":\"$n\",\"path\":[\"/vendor/bin/hdf_devhost\",\"-i\",\"$i\",\"-n\",\"$n\"$more],\"uid\":\"$n\"}"
         fun list(vararg h: String) = "{\"services\":[${h.joinToString(",")}]}"
@@ -205,4 +273,55 @@ class UpgradeTest {
         val other = changed().also { it[body + 50] = 1 }; lies("k3", other).let { assertFalse(Firmware.keyboard(it)); assertContentEquals(other, it.readBytes()) } // the user has changed something else too
         val n = firmware("k4"); val g = lies("k4", whole); Firmware.adjust(n, "pc", old); assertContentEquals(whole, g.readBytes()) // a new container: not touched
         val base = lies("k5", changed()); val l = firmware("k6"); File(l, "root/system/app").mkdirs(); Files.createSymbolicLink(File(l, "root/system/app/CeliaKeyboard").toPath(), base.parentFile.toPath()); born(l, "old"); Record.write(l, Record.read(l).also { it[Record.LEVEL] = "1" }); Upgrade.run(Upgrade.Box(l, "pc", conf("k6")), null, "1.1", "old", 1, mine = old); assertContentEquals(changed(), base.readBytes()) }
+
+    @Test fun archiveFormats() {
+        val raw = new().use { it.readBytes() }
+        val gz = ByteArrayOutputStream().also { out -> java.util.zip.GZIPOutputStream(out).use { it.write(raw) } }.toByteArray()
+        val xz = ByteArrayOutputStream().also { out -> org.tukaani.xz.XZOutputStream(out, arrayOf<org.tukaani.xz.FilterOptions>(org.tukaani.xz.ARM64Options(), org.tukaani.xz.LZMA2Options(3))).use { it.write(raw) } }.toByteArray()
+        for ((tag, packed) in listOf("raw" to raw, "gz" to gz, "xz" to xz)) {
+            assertContentEquals(raw, Firmware.openArchive(ByteArrayInputStream(packed)).use { it.readBytes() })
+            val c = firmware("fmt-$tag"); Firmware.adjust(c, "phone") { Firmware.openArchive(ByteArrayInputStream(packed)) }
+            assertEquals("two", c.text("root/vendor/etc/fstab"))
+        }
+    }
+
+    /** Backfill only missing chips, including a retry after publishing the chip but before saving the new level. */
+    @Test fun securityChip() {
+        fun prepare(id: String): File = firmware(id).also { c ->
+            Firmware.adjust(c, "phone", old); born(c, "old")
+            Record.write(c, Record.read(c).also { it[Record.LEVEL] = "2" })
+        }
+        fun upgrade(c: File) = Upgrade.run(Upgrade.Box(c, "phone", conf(c.name)), null, "0.3.0", "old", 1, mine = old)
+        for (missing in listOf("dev", "dev/msh_tee")) {
+            val c = prepare("tee-" + missing.substringAfterLast('/'))
+            assertTrue(File(c, "root/$missing").deleteRecursively())
+            assertTrue(upgrade(c))
+            assertEquals(3, Record.level(Record.read(c)))
+            val rootKey = File(c, "root/dev/msh_tee/huks/root").readBytes()
+            assertEquals(32, rootKey.size)
+            Record.write(c, Record.read(c).also { it[Record.LEVEL] = "2" })
+            assertTrue(upgrade(c))
+            assertContentEquals(rootKey, File(c, "root/dev/msh_tee/huks/root").readBytes())
+            assertFalse(upgrade(c))
+        }
+        val keep = prepare("tee-keep")
+        assertTrue(upgrade(keep))
+        assertEquals("secret", keep.text("root/dev/msh_tee/key"))
+
+        val outside = File(d, "outside").apply { mkdirs() }
+        val broken = prepare("tee-broken"); val chip = File(broken, "root/dev/msh_tee")
+        fun reject() {
+            assertFailsWith<IOException> { upgrade(broken) }
+            assertEquals(2, Record.level(Record.read(broken)))
+        }
+        assertTrue(chip.deleteRecursively())
+        chip.writeText("bad"); reject(); assertEquals("bad", chip.readText()); assertTrue(chip.delete())
+        assertTrue(chip.mkdir()); reject(); assertTrue(chip.delete())
+        assertTrue(chip.parentFile.delete())
+        for (node in listOf(chip.parentFile, chip)) {
+            Files.createSymbolicLink(node.toPath(), outside.toPath())
+            try { reject(); assertTrue(outside.list()!!.isEmpty()) } finally { Files.delete(node.toPath()) }
+            assertTrue(node.mkdir())
+        }
+    }
 }

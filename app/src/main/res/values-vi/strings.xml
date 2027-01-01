@@ -551,6 +551,9 @@
     <string name="wide">Rộng</string>
     <string name="widest">Rộng nhất</string>
     <string name="full_screen">Toàn màn hình</string>
+    <string name="display_size">Cỡ chữ và biểu tượng</string>
+    <string name="small">Nhỏ</string>
+    <string name="large">Lớn</string>
     <string name="also_beside_the_camera">Cả phần bên cạnh máy ảnh</string>
     <string name="camera_cutout">Phần khuyết máy ảnh</string>
     <string name="cutout_auto">Theo điện thoại</string>
@@ -563,6 +566,10 @@
     <string name="as_the_model">Theo mẫu máy</string>
     <string name="bright_parts_of_photos_and">Vùng sáng trong ảnh và phim hiện sáng hơn (đang thử nghiệm)</string>
     <string name="keep_the_screen_on">Giữ màn hình luôn sáng</string>
+    <string name="web_pages">Trang web</string>
+    <string name="web_pages_note">Hãy thử khi trang web trong HarmonyOS bị đen hoặc hiển thị sai. Có hiệu lực từ lần khởi động tới.</string>
+    <string name="draw_with">Vẽ bằng</string>
+    <string name="as_harmonyos_has_it">Tự động</string>
     <string name="pip_short">PiP</string>
     <string name="picture_in_picture">Hình trong hình</string>
     <string name="devices">Thiết bị</string>
@@ -579,6 +586,8 @@
     <string name="deeper">Nâng cao</string>
     <string name="parameters">Tham số</string>
     <string name="the_original_of_a_changed">Bản gốc của tệp đã thay đổi được giữ lại</string>
+    <string name="mali_compatibility_mode">Chế độ tương thích Mali</string>
+    <string name="mali_compatibility_mode_note">Chỉ bật khi HarmonyOS không khởi động được hoặc hình ảnh bị đứng. Có hiệu lực từ lần khởi động tới.</string>
     <string name="developer_mode">Chế độ nhà phát triển</string>
     <string name="from_the_next_start">Từ lần khởi động tới</string>
     <string name="huaweis_own_recovery_restart_factory">Recovery của chính HUAWEI: khởi động lại, khôi phục cài đặt gốc.</string>
@@ -702,6 +711,8 @@
         <item quantity="other">Bắt đầu sau %1$s giây</item>
     </plurals>
     <string name="harmonyos_could_not_be_started">Không khởi động được HarmonyOS</string>
+    <string name="harmonyos_was_ended_twice">HarmonyOS đã bị tắt hai lần</string>
+    <string name="android_has_probably_ended_it">Có thể Android đã tắt HarmonyOS vì có quá nhiều tiến trình, nên HarmonyOS không được khởi động lại. Hãy bỏ “Giới hạn tiến trình” trong phần cài đặt của Droidmony rồi thử lại.</string>
     <string name="the_gpu_cannot_be_used">HarmonyOS không thể hiển thị vì trình điều khiển GPU không hỗ trợ GPU của điện thoại. Bản Droidmony mới hơn có thể sẽ hỗ trợ.</string>
     <!-- %1$s: maker and name of the chip -->
     <string name="the_gpu_driver_does_not">Trình điều khiển GPU trong Droidmony không hỗ trợ GPU của %1$s.</string>
@@ -747,6 +758,7 @@
     <string name="no_permissions_requested">Không yêu cầu quyền đặc biệt nào</string>
     <string name="grant_acl_permissions">Cấp các quyền ACL đã khai báo</string>
     <string name="grant_acl_permissions_note">Tắt để chỉ cấp các quyền thông thường khi Droidmony ký gói này.</string>
+    <string name="signed_by_droidmony_it_is_another">HarmonyOS xem gói do Droidmony ký là một ứng dụng khác. Gói đó không thể cập nhật ứng dụng đã cài có chữ ký gốc.</string>
     <string name="too_many_entries_in_app">Có quá nhiều gói trong tệp .app</string>
     <string name="send_from_browser">Gửi từ máy tính (LAN)</string>
     <string name="send_from_browser_note">Tải lên tệp .hap, .hsp hoặc .app từ trình duyệt trong cùng mạng Wi-Fi hoặc điểm phát sóng</string>

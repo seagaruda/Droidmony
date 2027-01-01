@@ -17,18 +17,22 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.*
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import moe.n4tsu.ash.*
 import moe.n4tsu.ash.R
 import droidmony.*
 import kotlinx.coroutines.*
 
-/** How the phone stands to Droidmony; looked up anew all the time, because the user changes it in Android's settings and comes back. */
+/** How the phone stands to Droidmony; looked up anew on coming back and while in front, because the user changes it in Android's settings or in a window beside this one. */
 data class Leave(val battery: Boolean, val process: Limits.ProcessState, val developer: Boolean, val switch: String?, val note: Boolean, val media: Boolean, val wifi: Boolean) {
     val processes get() = process.disabled
 }
 private fun leave(c: Context): Leave { fun has(p: String) = c.checkSelfPermission(p) == android.content.pm.PackageManager.PERMISSION_GRANTED
     return Leave(Limits.battery(c), Limits.processState(c), Limits.developer(c), Limits.switchName(c), if (Build.VERSION.SDK_INT >= 33) has(Manifest.permission.POST_NOTIFICATIONS) else c.getSystemService(android.app.NotificationManager::class.java).areNotificationsEnabled(), has(Manifest.permission.CAMERA) && has(Manifest.permission.RECORD_AUDIO), has(Manifest.permission.ACCESS_FINE_LOCATION)) }
-@Composable fun rememberLeave(): Leave { val c = LocalContext.current; var v by remember { mutableStateOf(leave(c)) }; LaunchedEffect(Unit) { while (true) { delay(700); v = leave(c) } }; return v }
+@Composable fun rememberLeave(): Leave { val c = LocalContext.current; var v by remember { mutableStateOf(leave(c)) }; val life = LocalLifecycleOwner.current
+    LaunchedEffect(life, c) { life.repeatOnLifecycle(Lifecycle.State.RESUMED) { while (true) { v = leave(c); delay(2000) } } }; return v }
 
 fun askNotes(h: Home?) = if (Build.VERSION.SDK_INT >= 33) h?.ask(Manifest.permission.POST_NOTIFICATIONS) else h?.let { Limits.details(it) }
 fun askMedia(h: Home?) = h?.ask(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO)
@@ -55,7 +59,7 @@ fun askWifi(h: Home?) = h?.ask(Manifest.permission.ACCESS_FINE_LOCATION, Manifes
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(t(R.string.welcome_to_droidmony), style = MaterialTheme.typography.headlineLargeEmphasized, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                 Text(t(R.string.free_and_open_source_note, Release.SOURCE.removePrefix("https://")), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = androidx.compose.ui.text.style.TextAlign.Center) } }
-        "phone" -> { val room = Firmware.room("phone").first; val much = l.free == 0L || l.free > room; val hasGpu = Limits.gpu(c); Question(R.drawable.ic_phone_android, t(R.string.requirements), t(R.string.what_it_takes_to_run)) {
+        "phone" -> { val room = Firmware.offers.firstOrNull { it.kind == "phone" }?.room?.first ?: Firmware.room("phone").first; val much = l.free == 0L || l.free > room; val hasGpu = Limits.gpu(c); Question(R.drawable.ic_phone_android, t(R.string.requirements), t(R.string.what_it_takes_to_run)) {
             Group {
                 line(R.drawable.ic_memory, l.t(R.string.chip), l.t(R.string.needs_adreno_or_mali, Limits.chip.ifEmpty { "—" })) { State(hasGpu) }
                 line(R.drawable.ic_settings, "Android", l.t(R.string.needs_12_or_newer, Build.VERSION.RELEASE)) { State(true) }
@@ -112,7 +116,7 @@ fun Rows.maker(l: Live, go: () -> Unit) = if (Limits.samsung) tap(R.drawable.ic_
     Group(if (v.switch == null) null else t(R.string.if_the_switch_is_not), note) {
         row { s -> SegmentedListItem({ copy(c) }, s, colors = ListItemDefaults.segmentedColors(containerColor = MaterialTheme.colorScheme.surfaceBright), leadingContent = { Sign(R.drawable.ic_terminal) }, supportingContent = { Text(Limits.ADB, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall) }, trailingContent = { Sign(R.drawable.ic_content_copy, l.t(R.string.copy)) }) { Text(l.t(R.string.with_adb_from_a_computer)) } }
         info(R.drawable.ic_info, l.t(R.string.current_setting_value), stateText) } }
-private fun copy(c: Context) = c.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("adb", Limits.ADB))
+fun copy(c: Context) = c.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("adb", Limits.ADB))
 @Composable private fun RowScope.ProcessButton(v: Leave, h: Dp) { val c = LocalContext.current
     if (v.switch == null) Onward(t(R.string.copy_the_command), h, R.drawable.ic_content_copy) { copy(c) } else if (v.developer) Onward(t(R.string.open_developer_options), h, R.drawable.ic_open_in_new) { Limits.openDeveloper(c) } else Onward(t(R.string.open_about_phone), h, R.drawable.ic_open_in_new) { Limits.openAbout(c) } }
 

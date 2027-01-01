@@ -16,7 +16,7 @@
 
 ---
 
-Droidmony 可以在 Android 手机上启动 HUAWEI 原版的 HarmonyOS 7。程序直接在手机的 CPU 上运行，内核的工作由 Droidmony 的运行时承担。除了 Pura 70 Pro+ 的 HarmonyOS，也可以运行 MateBook Pro 的桌面版 HarmonyOS。
+Droidmony 可以在 Android 手机上启动 HUAWEI 原版的 HarmonyOS 7。程序直接在手机的 CPU 上运行，内核的工作由 Droidmony 的运行时承担。除了 Pura 80 Ultra 的 HarmonyOS，也可以运行 MateBook Pro 的桌面版 HarmonyOS。
 
 > **仍在开发中。** 部分功能还无法使用，显示也存在一些问题。目前支持搭载 Snapdragon 芯片的手机；Mali 和 Immortalis GPU 正在试验中（[列表](docs/mali.md)）。
 
@@ -45,7 +45,7 @@ Droidmony 可以在 Android 手机上启动 HUAWEI 原版的 HarmonyOS 7。程�
 - **相机拍摄模式。** 人像、夜景和专业模式拍出的照片与普通拍照模式相同。
 - **HDR。** 可以开启，但仍在试验阶段。
 - **同时运行多个容器。** 可以创建多个容器，但同一时间只能运行一个。
-- **其他机型的固件。** 目前只测试过 Pura 70 Pro+ 和 MateBook Pro。
+- **其他机型的固件。** 目前只测试过 Pura 80 Ultra、Pura 70 Pro+、Mate X7、MatePad Air 和 MateBook Pro。
 
 ## 工作原理
 
@@ -59,10 +59,12 @@ HarmonyOS 的每个进程都作为应用内的普通 Linux 进程运行。Androi
 
 1. 从[发布页面](https://github.com/NarYuki/Droidmony/releases/latest)下载 APK 并安装，也可以[自行构建](docs/building.zh.md)。
 2. 打开 Droidmony，在初次设置中解除电池和进程数的限制。HarmonyOS 会使用 100 多个进程。
-3. 创建容器。应用会从 HUAWEI 的服务器下载固件（7 GB，桌面版为 12 GB），也可以使用已有的更新包。
+3. 创建容器。应用会从 HUAWEI 的服务器下载固件（Pura 80 Ultra 为 13.6 GB，Pura 70 Pro+ 为 7.1 GB，Mate X7 为 15.6 GB，MatePad Air 为 9.8 GB，桌面版为 12 GB），也可以使用已有的更新包。
 4. 启动容器，完成初始设置。
 
-需要 Android 12 或更高版本，以及 4.19 或更高版本的内核。创建容器需要 13 GB 可用空间，桌面版需要 22 GB。
+需要 Android 12 或更高版本，以及 4.19 或更高版本的内核。创建容器需要 17 GB 可用空间（Pura 80 Ultra，解包完成后实际占用约 11 GB）、13 GB（Pura 70 Pro+）、19.5 GB（Mate X7）、16 GB（MatePad Air），或 22 GB（桌面版）。
+
+> **为什么 Pura 80 Ultra 安装包（约 13.6 GB）比 Pura 70 Pro+（约 7.1 GB）大将近一倍？** 华为官方下发的 Pura 80 Ultra 完整包内新增了多项仅限真机硬件的分区与模型：3.4 GB 端侧 `ai_model` 分区、1.3 GB `anco_hmos` 安卓兼容容器镜像（及约 417 MB `anco_spec` 覆盖层），以及约 3.6 GB 麒麟 NPU/ISP/GPU 专用模型与缓存（`aigc`、相机 `cnnmodel` 中除 `xtcode` 色彩风格外的模型、`smartisp`、`vendor/etc/models` 与 Maleoon `super_cache`）。Droidmony 在解包时会自动跳过这些容器用不到的内容，因此安装后实际仅占约 11 GB；若希望减少下载流量，可在选择机型页直接选用 Pura 70 Pro+（约 7.1 GB）。
 
 ## 参与项目
 

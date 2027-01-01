@@ -24,7 +24,7 @@ extern "C" void rt_sigreturn();
 static u64 nsig;
 static void on_sys(int,Info*i,Uc*u){ if(i->code!=1){ return; } if(u->pc-RT_BASE<RT_END-RT_BASE){ static u64 told[8]; u32 n=(u32)u->x[8]; if(n<512&&!(told[n>>6]>>(n&63)&1)){ told[n>>6]|=1ul<<(n&63); say("[refused by Android] call %d\n",(u64)n); } u->x[0]=-ENOSYS; return; }  // Android's own filter for apps
   if(trace&&__atomic_fetch_add(&nsig,1,0)<200)say("[sigsys] call %d from %x\n",(u64)u->x[8],u->pc);
-  const u64 keep=(1ul<<30)|(pac_trap?(1ul<<3):0ul);
+  const u64 keep=keep_sigs();
   if(u->x[8]==135){ u64 o=u->mask,*s=(u64*)u->x[1]; if(s){ u64 m=*s; u->mask=u->x[0]==0?o|m:u->x[0]==1?o&~m:m; u->mask&=~keep; } if(u->x[2])*(u64*)u->x[2]=o; u->x[0]=0; return; }
   u->mask&=~keep; u->x[0]=rt_sys(u->x); }
 struct Ksa{ void*h; u64 flags; void*rest; u64 mask; };
@@ -64,4 +64,4 @@ void pac_setup(u64 hwcap,u64 hwcap2,bool tell){ u64 was[2]={0,0}; u32 on=keys(wa
 #else
 void pac_setup(u64,u64,bool){ }
 #endif
-void install_sigsys(){ Ksa a={(void*)on_sys,0x4|0x40000000|0x08000000|0x04000000|0x10000000,(void*)rt_sigreturn,0}; sc(N_sigaction,31,(u64)&a,0,8); u64 m=(1ul<<30)|(pac_trap?(1ul<<3):0ul); sc(N_sigprocmask,1,(u64)&m,0,8); }
+void install_sigsys(){ Ksa a={(void*)on_sys,0x4|0x40000000|0x08000000|0x04000000|0x10000000,(void*)rt_sigreturn,0}; sc(N_sigaction,31,(u64)&a,0,8); u64 m=keep_sigs(); sc(N_sigprocmask,1,(u64)&m,0,8); }

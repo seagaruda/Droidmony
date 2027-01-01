@@ -41,8 +41,8 @@ class Home : ComponentActivity() {
     override fun dispatchTouchEvent(e: android.view.MotionEvent): Boolean { val mine = first?.invoke(e) == true; if (!mine) { away = false; return super.dispatchTouchEvent(e) }
         if (!away) { away = true; val c = android.view.MotionEvent.obtain(e); c.action = android.view.MotionEvent.ACTION_CANCEL; super.dispatchTouchEvent(c); c.recycle() }; return true }
     private var front by mutableStateOf(false)
-    override fun onStart() { super.onStart(); front = true }
-    override fun onStop() { super.onStop(); front = false }
+    override fun onStart() { super.onStart(); front = true; Running.notifyApp(this, true) }
+    override fun onStop() { super.onStop(); front = false; Running.notifyApp(this, false) }
 
     /** The user can have the last device start together with Droidmony; once for each start of the app, so that leaving HarmonyOS leads here and not back. */
     private fun lifecycleStart(skipAuto: Boolean = false) { if (started) return; started = true; Journal.notePackage(this); if (Store.app(this).on(Settings.CHECK)) MainScope().launch { live.check(false) }; if (skipAuto) return; MainScope().launch(Dispatchers.IO) { if (Store.app(this@Home).on(Settings.AUTOSTART) && Store.running().isEmpty()) { val id = Store.last(this@Home); if (Store.installed(this@Home, id)) withContext(Dispatchers.Main) { live.start(id) } } } }

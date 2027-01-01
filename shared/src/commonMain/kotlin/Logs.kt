@@ -21,6 +21,21 @@ data class LogLine(val text: String, val level: Level, val time: String = "", va
     }
 }
 
+/** Reads a log that others go on writing, piece by piece and nothing twice, and keeps the errors in it. `number`: tells one file of that name from the next. */
+class Growing {
+    private var at = 0L; private var number = 0L; private var rest = ""; private val found = LinkedHashSet<String>()
+    /** What is there already is no concern. */
+    fun skip(size: Long, number: Long) { at = size; this.number = number; rest = ""; found.clear() }
+    /** Where to read on: behind the last piece, or at the beginning if the file was emptied or another has taken its place. */
+    fun from(size: Long, number: Long): Long { if (size < at || number != this.number) { at = 0; this.number = number; rest = "" }; return at }
+    /** The next piece, a character for each byte. Returns it from the beginning of its first line on; the last line may go on in the next piece. */
+    fun feed(more: String): String { at += more.length; val t = rest + more; val end = t.lastIndexOf('\n') + 1; rest = t.substring(end).takeLast(4096)
+        for (l in t.substring(0, end).lineSequence()) if (error(l) && found.add(l) && found.size > 16) found.remove(found.first()); return t }
+    private fun error(l: String) = "error:" in l
+    /** The last ones, each once, also one that is still being written. */
+    val errors: List<String> get() = (found + listOf(rest).filter(::error)).toList()
+}
+
 /** HarmonyOS' own switches ("const.product.name=..."), as `param get` lists them and as files hold them. */
 object Params {
     private val key = Regex("[A-Za-z0-9_-]+(\\.[A-Za-z0-9_-]+)+")

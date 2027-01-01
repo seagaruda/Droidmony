@@ -272,9 +272,40 @@ object FirmwareStore {
     }
 
     fun deletePartial(c: Context, p: PartialZip) {
-        p.metaFile.delete()
         p.partFile?.delete()
         p.uri?.let { try { c.contentResolver.delete(it, null, null) } catch (_: Exception) {} }
+        p.metaFile.delete()
+    }
+
+    /** Removes dead partial metadata (written <= 0) and orphaned private `.part` files without valid metadata. */
+    fun tidy(c: Context) {
+        val activeParts = HashSet<String>()
+        val mDir = File(c.filesDir, "firmware-meta")
+        val pDir = File(c.filesDir, "firmware")
+        if (mDir.isDirectory) {
+            mDir.listFiles()?.filter { it.isFile && it.name.endsWith(".meta") }?.forEach { mf ->
+                val s = Settings(Store.read(mf))
+                val fn = mf.name.removeSuffix(".meta")
+                val total = s["size"].toLongOrNull() ?: 0L
+                val written = s["written"].toLongOrNull() ?: 0L
+                val uriStr = s["uri"]
+                if (total <= 0L || written <= 0L) {
+                    if (uriStr.startsWith("content://")) {
+                        try { c.contentResolver.delete(Uri.parse(uriStr), null, null) } catch (_: Exception) {}
+                    } else {
+                        (if (uriStr.isNotEmpty()) File(uriStr) else File(pDir, "$fn.part")).delete()
+                    }
+                    mf.delete()
+                } else if (!uriStr.startsWith("content://")) {
+                    val pf = if (uriStr.isNotEmpty()) File(uriStr) else File(pDir, "$fn.part")
+                    if (pf.isFile && pf.length() > 0L) activeParts += pf.name
+                    else mf.delete()
+                }
+            }
+        }
+        if (pDir.isDirectory) {
+            pDir.listFiles()?.filter { it.isFile && it.name.endsWith(".part") && it.name !in activeParts }?.forEach { it.delete() }
+        }
     }
 
     private class MediaSink(private val c: Context, private val uri: Uri, pfd: ParcelFileDescriptor) : CacheHandle {

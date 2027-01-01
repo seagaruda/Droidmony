@@ -2,6 +2,7 @@ package moe.n4tsu.ash
 
 import android.content.Context
 import android.system.Os
+import droidmony.Fleet
 import java.io.File
 import java.io.IOException
 import java.nio.file.Files
@@ -17,7 +18,9 @@ class Tree(private val c: Context, val id: String) {
     fun whole(q: String): String { if (q.isEmpty() || secret(q) || "dev/msh_tee".startsWith("$q/")) throw IOException("secret"); return q }
     /** A link made by Droidmony to the files of the container this one is built on; for HarmonyOS it is the file itself. */
     fun lent(f: File) = Files.isSymbolicLink(f.toPath()) && lent(Os.readlink(f.path))
-    private fun lent(t: String) = t.startsWith(c.filesDir.path + "/") || t.startsWith("/data/data/${c.packageName}/")
+    private fun lent(t: String): Boolean { if (!t.startsWith(c.filesDir.path + "/") && !t.startsWith("/data/data/${c.packageName}/")) return false
+        val f = File(t).canonicalPath; return f.startsWith("$files/") && Fleet.lends(f.substring(files.length + 1)) }
+    private val files = c.filesDir.canonicalPath
     /** The entry itself, not what it leads to if it is a link. */
     fun spot(path: String): File { val w = path.trim('/'); val n = w.substringAfterLast('/'); if (n.isEmpty()) return root; if (n == "." || n == "..") throw IOException("name"); val f = File(real(w.substringBeforeLast('/', "")), n); if (secret(name(f))) throw IOException("secret"); return f }
     fun there(f: File) = f.exists() || Files.isSymbolicLink(f.toPath())
@@ -36,8 +39,10 @@ class Tree(private val c: Context, val id: String) {
     /** Whether a file lies among the system files that belong to another device. */
     fun shared(path: String): Boolean { val f = real(path); return !f.canonicalPath.startsWith(root.canonicalPath + "/") }
     /** Gives this device a folder of its own in place of the link to the other's, down to the one with the file; what is beside the way stays shared. */
-    fun own(path: String) { if (path.isEmpty()) return; val w = path.split('/'); var p = ""; for (i in 0 until w.size) { p = if (i == 0) w[0] else "$p/${w[i]}"; val f = File(root, p); if (!Files.isSymbolicLink(f.toPath())) continue; val t = Os.readlink(f.path); if (!lent(t)) continue; val from = File(t); val n = File(f.path + ".own"); if (there(n)) Installer.wipe(n)
+    fun own(path: String) { if (path.isEmpty()) return; val w = path.split('/'); var p = ""; for (i in 0 until w.size) { p = if (i == 0) w[0] else "$p/${w[i]}"; val f = File(root, p); val n = File(f.path + ".own"); mend(f); if (!Files.isSymbolicLink(f.toPath())) continue; val t = Os.readlink(f.path); if (!lent(t)) continue; val from = File(t); if (there(n)) Installer.wipe(n)
             if (from.isDirectory) { if (!n.mkdir()) throw IOException("$n"); for (x in from.listFiles() ?: throw IOException("$from")) Os.symlink(if (Files.isSymbolicLink(x.toPath())) Os.readlink(x.path) else x.path, File(n, x.name).path) } else copy(from, n); if (!f.delete() || !n.renameTo(f)) throw IOException("$f") } }
+    /** own() was ended between its last two steps: the new one lies there complete, under its other name. */
+    private fun mend(f: File) { val n = File(f.path + ".own"); if (!there(f) && there(n)) n.renameTo(f) }
     private fun copy(a: File, b: File) { val p = ProcessBuilder("/system/bin/cp", "-a", a.path, b.path).redirectErrorStream(true).start(); val t = p.inputStream.bufferedReader().readText(); if (p.waitFor() != 0) throw IOException(t.trim().take(200)) }
 
     /** Puts the first version of a system file aside. Files of apps and of the user are not kept. */
@@ -45,6 +50,11 @@ class Tree(private val c: Context, val id: String) {
     fun backup(path: String) = File(kept, name(real(path))).let { if (it.isFile) it else null }
     /** Changes a file; the first time, the firmware's version is put aside. */
     fun write(path: String, from: (java.io.OutputStream) -> Unit) { val q = name(real(path)); val was = real(q); if (was.isDirectory) throw IOException("folder"); val k = File(kept, q); if (was.exists() && !k.exists()) { k.parentFile!!.mkdirs(); copy(was, k) }; own(q); val f = File(root, q); val n = File(f.path + ".new"); val fresh = !f.exists(); if (!fresh) copy(f, n); try { n.outputStream().use(from); if (fresh) Os.chmod(n.path, 420); if (!n.renameTo(f)) throw IOException("$f") } finally { n.delete() } }
+    /** Before a start: the choice how web pages are drawn goes into a file of this container alone. A container that shares the system of one with another choice gets a clean copy. */
+    fun web(choice: String) { val p = droidmony.ArkWeb.FILE; val f = File(root, p); val n = File(f.path + ".new"); val d = f.parentFile!!; mend(d); mend(f); if (Files.isSymbolicLink(f.toPath()) && !lent(f)) return
+        val was = if (f.exists()) f.readText(Charsets.ISO_8859_1) else ""; val t = droidmony.ArkWeb.config(was, choice); if (t == was) return
+        own(p); if (t.isEmpty()) { if (!f.delete()) throw IOException("$f"); return }
+        try { if (!d.isDirectory) { if (!d.mkdirs()) throw IOException("$d"); Os.chmod(d.path, 493) }; n.writeText(t, Charsets.ISO_8859_1); Os.chmod(n.path, 420); if (!n.renameTo(f)) throw IOException("$f") } finally { n.delete() } }
     fun restore(path: String) { val k = backup(path) ?: return; val f = File(root, name(real(path))); val n = File(f.path + ".new"); copy(k, n); if (!n.renameTo(f)) throw IOException("$f"); k.delete() }
     /** A folder only if it is empty or, with `deep`, with all that is in it; a link goes, what it leads to stays. */
     fun delete(path: String, deep: Boolean = false, step: (String) -> Unit = {}) { val f = spot(path); val q = whole(name(f)); if (!there(f)) throw IOException("missing"); if (!deep && f.isDirectory && (lent(f) || !Files.isSymbolicLink(f.toPath())) && !f.list().isNullOrEmpty()) throw IOException("not empty"); own(q.substringBeforeLast('/', "")); gone(q, step) }

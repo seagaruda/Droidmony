@@ -2,7 +2,10 @@
 plugins { kotlin("multiplatform") }
 kotlin {
     jvm { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) } }
-    sourceSets { commonTest.dependencies { implementation(kotlin("test")) } }
+    sourceSets {
+        jvmMain.dependencies { implementation("org.tukaani:xz:1.13") }
+        commonTest.dependencies { implementation(kotlin("test")) }
+    }
 }
 // tools/try.sh: the code that makes a HarmonyOS out of an update package, on the computer
 tasks.register<JavaExec>("tryFirmware") { val main = kotlin.jvm().compilations.getByName("main"); dependsOn(main.compileTaskProvider); classpath(main.output.allOutputs, main.runtimeDependencyFiles); mainClass.set("droidmony.TryKt"); maxHeapSize = "1g" }

@@ -16,7 +16,9 @@ class Work : Service() {
         val n = note(now()); if (Build.VERSION.SDK_INT >= 29) startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC) else startForeground(1, n)
         if (i?.action == "apps") Installer.first(this, i.getStringExtra("device")!!, Store.say(this))
         if (i?.action == "stop") Installer.jobs.filter { it.running && it.big }.forEach { it.stop = true }
-        if (lock == null) { lock = getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "msh:work").apply { acquire(6 * 3600_000L) }; @Suppress("DEPRECATION") wifi = applicationContext.getSystemService(android.net.wifi.WifiManager::class.java).createWifiLock(android.net.wifi.WifiManager.WIFI_MODE_FULL_HIGH_PERF, "msh:work").apply { acquire() }; h.post(tick) }
+        if (lock == null) { lock = getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "msh:work").apply { acquire(6 * 3600_000L) }
+            try { @Suppress("DEPRECATION") wifi = applicationContext.getSystemService(android.net.wifi.WifiManager::class.java).createWifiLock(android.net.wifi.WifiManager.WIFI_MODE_FULL_HIGH_PERF, "msh:work").apply { acquire() } } catch (e: RuntimeException) { android.util.Log.w("msh", "Wi-Fi lock", e) } // without it the download is only slower
+            h.post(tick) }
         return START_NOT_STICKY
     }
     private fun now() = Installer.jobs.firstOrNull { it.big && it.running }

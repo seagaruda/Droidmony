@@ -77,7 +77,7 @@ import kotlinx.coroutines.*
     val valid = pkgs.filter { it.ok }
     val maySign = valid.any { it.anyUnsigned } || (resign && valid.isNotEmpty())
     val perms = valid.flatMap { it.permissions }.distinct()
-    var showPerms by remember { mutableStateOf(false) }
+    var shown by remember { mutableStateOf(emptySet<Int>()) }
     var grantAcls by remember { mutableStateOf(true) }
     AlertDialog(
         onDismissRequest = close,
@@ -99,11 +99,13 @@ import kotlinx.coroutines.*
                 if (valid.isNotEmpty()) {
                     Group {
                         if (perms.isEmpty()) line(R.drawable.ic_lock, t(R.string.no_permissions_requested), null)
-                        else tap(R.drawable.ic_lock, t(R.string.declared_permissions, "${perms.size}"), if (showPerms) perms.joinToString("\n") else null) { showPerms = !showPerms }
+                        else valid.forEachIndexed { i, p -> if (p.permissions.isNotEmpty()) { val open = i in shown; val n = t(R.string.declared_permissions, "${p.permissions.size}"); val l = p.permissions.joinToString("\n")
+                            tap(R.drawable.ic_lock, if (valid.size == 1) n else p.name, if (valid.size == 1) l.takeIf { open } else if (open) "$n\n$l" else n) { shown = if (open) shown - i else shown + i } } }
                         if (maySign && perms.isNotEmpty()) {
                             switch(R.drawable.ic_key, t(R.string.grant_acl_permissions), t(R.string.grant_acl_permissions_note), grantAcls) { grantAcls = it }
                         }
                     }
+                    if (maySign) Text(t(R.string.signed_by_droidmony_it_is_another), Modifier.padding(horizontal = 8.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }

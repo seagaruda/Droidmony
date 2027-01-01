@@ -21,7 +21,7 @@ public class Main extends Activity implements SurfaceHolder.Callback, View.OnTou
       if (dir.isDirectory() || dir.mkdir()) pipelineCache(dir.getPath());
     } catch (IOException | SecurityException | UnsatisfiedLinkError ignored) { }
   }
-  static native int listen(long magic); static native void screen(int which, int w, int h, int hz, int dpi); static native void surface(int which, Object surface, int w, int h, int hz, int dpi, int panelW, int panelH, int rotation); static native long frames(); static native int asleep(); static native int brightness(); static native void cameras(String look); static native void forget(); static native void lies(int degrees, boolean tablet); static native boolean filming(); static native long hold(boolean asleep); static native long layer(long held, int i, int[] to); static native boolean drop(long held); static native long shown(); static native void shot(long held, int[] to, int w, int h); static native long pulse(); static native void unseen(boolean on); static native int vibNext(int[] out, int cap); static native void senCatalog(int[] types, float[] ranges, float[] res, float[] powers, int[] minUs, int[] maxUs, int count); static native int senNext(int[] out); static native void senFold(long ts, int hall, float angle); static native void senEvent(int type, long ts, int acc, float v0, float v1, float v2, float v3, int count); static native int wifiNext(byte[] out, int cap); static native void wifiDone(int id, int res); static native int gpsNext(int[] out); static native void gpsFix(int flags, int sats, double lat, double lon, double alt, float speed, float bearing, float hacc, float vacc, float sacc, float bacc, long timeMs, long bootNs);
+  static native int listen(long magic); static native void screen(int which, int w, int h, int hz, int dpi); static native void surface(int which, Object surface, int w, int h, int hz, int dpi, int panelW, int panelH, int rotation); static native long frames(); static native int asleep(); static native int brightness(); static native void cameras(String look); static native void forget(); static native void lies(int degrees, boolean tablet); static native boolean filming(); static native long hold(boolean asleep); static native long layer(long held, int i, int[] to); static native boolean drop(long held); static native long shown(); static native void shot(long held, int[] to, int w, int h); static native long pulse(); static native void unseen(boolean on); static native void quiet(boolean on); static native int vibNext(int[] out, int cap); static native void senCatalog(int[] types, float[] ranges, float[] res, float[] powers, int[] minUs, int[] maxUs, int count); static native int senNext(int[] out); static native void senFold(long ts, int hall, float angle); static native void senEvent(int type, long ts, int acc, float v0, float v1, float v2, float v3, int count); static native int wifiNext(byte[] out, int cap); static native void wifiDone(int id, int res); static native int gpsNext(int[] out); static native void gpsFix(int flags, int sats, double lat, double lon, double alt, float speed, float bearing, float hacc, float vacc, float sacc, float bacc, long timeMs, long bootNs);
   static android.content.Context appCtx;
   static int torch(int cam, float level) {
     try {
@@ -110,7 +110,7 @@ public class Main extends Activity implements SurfaceHolder.Callback, View.OnTou
   /** Switches HarmonyOS off as its own power menu does, so that nothing is lost; after ten seconds without it. */
   void off() { if (asleep() == 0) keep(false); if (monitor != null) monitor.setPhase(droidmony.Stage.STOPPING); new Thread(() -> { orderly(); h.post(this::finishAndRemoveTask); }).start(); }
   volatile boolean logged; // HarmonyOS' log goes to a file
-  void orderly() { java.lang.Process p = init; try { if (p != null && p.isAlive() && frames() > 0) { if (!logged) { java.lang.Process l = run(new File(base, "run/hilog.log"), rt, root.getPath(), "/system/bin/hilog", "hilog", "-x"); if (!l.waitFor(4, java.util.concurrent.TimeUnit.SECONDS)) l.destroyForcibly(); } run(new File(base, "run/off.log"), rt, root.getPath(), "/system/bin/reboot", "reboot", "shutdown"); p.waitFor(10, java.util.concurrent.TimeUnit.SECONDS); } } catch (Exception e) { } }
+  void orderly() { if (net != null) net.stopHotspotSync(); java.lang.Process p = init; try { if (p != null && p.isAlive() && frames() > 0) { if (!logged) { java.lang.Process l = run(new File(base, "run/hilog.log"), rt, root.getPath(), "/system/bin/hilog", "hilog", "-x"); if (!l.waitFor(4, java.util.concurrent.TimeUnit.SECONDS)) l.destroyForcibly(); } run(new File(base, "run/off.log"), rt, root.getPath(), "/system/bin/reboot", "reboot", "shutdown"); p.waitFor(10, java.util.concurrent.TimeUnit.SECONDS); } } catch (Exception e) { } }
   public void onCreate(Bundle b) { super.onCreate(b); appCtx = getApplicationContext(); Journal.notePackage(this); id = getIntent().getStringExtra("device"); if (id == null || !droidmony.Fleet.INSTANCE.valid(id)) id = Store.last(this); confAt = Store.confFile(this, id).lastModified(); conf = Store.conf(this, id); if (getIntent().getBooleanExtra("stop", false)) { left(true); finishAndRemoveTask(); return; } menu = getIntent().getBooleanExtra("menu", false);
     // Android's way back would end the app and HarmonyOS with it: it goes to HarmonyOS
     if (android.os.Build.VERSION.SDK_INT >= 33) getOnBackInvokedDispatcher().registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, () -> { if (refused) finishAndRemoveTask(); else if (report.back()) { } else if (rec == null || !rec.back()) key(158); });
@@ -123,7 +123,10 @@ public class Main extends Activity implements SurfaceHolder.Callback, View.OnTou
     ;
     setVolumeControlStream(android.media.AudioManager.STREAM_MUSIC); Window w = getWindow(); if (conf.on("screen.awake")) w.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); WindowManager.LayoutParams p = w.getAttributes(); p.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS; p.preferredRefreshRate = 120; w.setAttributes(p); w.setDecorFitsSystemWindows(false);
     WindowInsetsController c = w.getInsetsController(); if (c != null) { c.hide(WindowInsets.Type.systemBars()); c.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE); }
-    base = new File(getFilesDir(), id); root = new File(base, "root"); new File(base, "run").mkdirs(); watch(); Running.begin(this, id); registerReceiver(zones, new android.content.IntentFilter(android.content.Intent.ACTION_TIMEZONE_CHANGED)); battery(registerReceiver(power, new android.content.IntentFilter(android.content.Intent.ACTION_BATTERY_CHANGED))); rt = getApplicationInfo().nativeLibraryDir + "/libmsh.so";
+    base = new File(getFilesDir(), id); root = new File(base, "root"); new File(base, "run").mkdirs(); watch(); quiet(false); bgBlocked = false; bgQuiet = false; sleeping = false; senWindow(true); gpsWindow(true); Running.begin(this, id);
+    android.content.IntentFilter appFilter = new android.content.IntentFilter(Running.ACTION_APP);
+    if (android.os.Build.VERSION.SDK_INT >= 33) registerReceiver(appState, appFilter, android.content.Context.RECEIVER_NOT_EXPORTED); else registerReceiver(appState, appFilter);
+    registerReceiver(zones, new android.content.IntentFilter(android.content.Intent.ACTION_TIMEZONE_CHANGED)); battery(registerReceiver(power, new android.content.IntentFilter(android.content.Intent.ACTION_BATTERY_CHANGED))); rt = getApplicationInfo().nativeLibraryDir + "/libmsh.so";
     if (!pc) {
       // The phone panel stays upright even if Android starts in landscape.
       android.graphics.Rect bounds = getWindowManager().getMaximumWindowMetrics().getBounds();
@@ -217,7 +220,7 @@ public class Main extends Activity implements SurfaceHolder.Callback, View.OnTou
   }
   void seen(android.content.SharedPreferences p) { folding = big || getPackageManager().hasSystemFeature("android.hardware.sensor.hinge_angle"); if (!folding) return; android.graphics.Rect b = getWindowManager().getMaximumWindowMetrics().getBounds(); String o = big ? "inner" : "outer"; p.edit().putInt(o + "W", Math.min(b.width(), b.height())).putInt(o + "H", Math.max(b.width(), b.height())).apply(); }
   /** Android's phone was folded or unfolded: HarmonyOS follows. */
-  void follows() { if (fold == null || large() == big) return; big = !big; seen(getSharedPreferences("fold", 0)); natural = natural(); unfold(big); if (inFront()) shaking(!senDark); }
+  void follows() { if (fold == null || large() == big) return; big = !big; seen(getSharedPreferences("fold", 0)); natural = natural(); unfold(big); if (inFront()) shaking(!sleeping); }
   void unfold(boolean in) { if (fold == null || in == inner) return; android.util.Log.i("msh", in ? "unfolded" : "folded"); forgetFingers(); synchronized (turnOf) { face(in); } if (!Flip.plays()) { turns(); hinge(); } posture(pose()); pip(); }
   void turns() { setRequestedOrientation(lying() ? android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE : android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED); }
   void unfolds(boolean in) { unfold(in); if (now == Main.this && seen && whose == 1 && view.getHolder().getSurface().isValid()) surfaceChanged(view.getHolder(), 0, width, height); }
@@ -246,15 +249,77 @@ public class Main extends Activity implements SurfaceHolder.Callback, View.OnTou
       lie(); if ((!pc || pad) && panel.getRotation() != rotation()) view.postOnAnimation(() -> view.post(() -> again(view))); // Give surfaceChanged first chance to supply the new size.
     }
   };
+  static volatile boolean homeSeen, bgBlocked, bgQuiet, sleeping;
+  static boolean bgBlocked() { return bgBlocked; }
+  static boolean sleeping() { return sleeping; }
+  final Runnable bgApply = this::applyState;
+  final android.content.BroadcastReceiver appState = new android.content.BroadcastReceiver() {
+    public void onReceive(android.content.Context c, android.content.Intent i) {
+      if (i.hasExtra("home")) homeSeen = i.getBooleanExtra("home", false);
+      syncBackground();
+    }
+  };
+  boolean appInFront() {
+    if (seen) return true;
+    if (!homeSeen) return false;
+    android.app.ActivityManager am = getSystemService(android.app.ActivityManager.class);
+    if (am == null) return false;
+    String homeProc = getPackageName() + ":home";
+    List<android.app.ActivityManager.RunningAppProcessInfo> list = am.getRunningAppProcesses();
+    if (list != null) for (android.app.ActivityManager.RunningAppProcessInfo p : list) {
+      if (homeProc.equals(p.processName) && p.importance <= android.app.ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND) return true;
+    }
+    homeSeen = false;
+    return false;
+  }
+  void syncBackground() {
+    h.removeCallbacks(bgApply);
+    if (seen || homeSeen) h.post(bgApply);
+    else h.postDelayed(bgApply, 250L);
+  }
+  void setSleeping(boolean z) {
+    if (sleeping == z) return;
+    sleeping = z;
+    h.post(() -> {
+      if (inFront()) shaking(!sleeping);
+      applyState();
+    });
+  }
+  void applyState() {
+    if (isFinishing() || isDestroyed()) return;
+    droidmony.Settings appConf = Store.INSTANCE.app(this);
+    boolean inBg = !appInFront();
+    boolean dark = sleeping;
+    boolean wantQuiet = inBg && !appConf.getBgAudio();
+    boolean wantStopBg = inBg && !appConf.getBgRun();
+    if (wantQuiet != bgQuiet) {
+      bgQuiet = wantQuiet;
+      quiet(wantQuiet);
+      if (wantQuiet && vibDev != null) try { vibDev.cancel(); } catch (RuntimeException ignored) { }
+    }
+    if (wantStopBg != bgBlocked) {
+      bgBlocked = wantStopBg;
+      if (wantStopBg) {
+        Running.end(this);
+        unseen(false);
+      } else {
+        if (!refused) Running.begin(this, id);
+        nudge();
+      }
+    }
+    boolean active = !dark && !wantStopBg;
+    senWindow(active);
+    gpsWindow(active);
+  }
   protected void onStart() { super.onStart(); way(); follow(); sky(); pip(); getContentResolver().registerContentObserver(android.provider.Settings.System.getUriFor("screen_brightness"), false, sky); synchronized (turnOf) { now = this; seen = true; }
     getSystemService(DisplayManager.class).registerDisplayListener(displays, h);
-    if (orientation != null && orientation.canDetectOrientation()) orientation.enable(); shaking(!senDark); senWindow(true); nudge();
+    if (orientation != null && orientation.canDetectOrientation()) orientation.enable(); shaking(!sleeping); syncBackground(); nudge();
   }
   protected void onStop() {
     getContentResolver().unregisterContentObserver(sky);
     if (orientation != null) orientation.disable(); shaking(false);
     getSystemService(DisplayManager.class).unregisterDisplayListener(displays);
-    super.onStop(); boolean current; synchronized (turnOf) { seen = false; current = now == this; } if (current) senWindow(false);
+    super.onStop(); boolean current; synchronized (turnOf) { seen = false; current = now == this; } if (current) syncBackground();
   }
   static boolean inFront() { synchronized (turnOf) { return seen; } }
   static boolean mini(Surface s) { synchronized (turnOf) { if (s == null) { if (whose == 2) { if (now != null && asleep() == 0) now.keep(false); surface(which(), null, 0, 0, 0, 0, 0, 0, 0); whose = 0; } return false; } if (seen || whose == 1 || panelW == 0 || now == null || now.rec != null && now.rec.official) return false; surface(which(), s, upW(), upH(), 30, dots, panelW, panelH, mount()); whose = 2; return true; } }
@@ -372,6 +437,10 @@ public class Main extends Activity implements SurfaceHolder.Callback, View.OnTou
     if ((before == 0) != (down == 0)) ev(o, t, 1, 0x14a, down == 0 ? 0 : 1); send(o, t); return true; }
   static int track; static void ev(java.nio.ByteBuffer o, long t, int type, int code, int v) { o.putLong(t / 1000000000).putLong(t % 1000000000 / 1000).putShort((short) type).putShort((short) code).putInt(v); }
   public void onBackPressed() { key(158); }  // older Androids; the newer ones ask the callback set in onCreate
+  /** The middle of what stands in Android's status bar: Samsung and Xiaomi have margins in there, so that it is at the height of the camera hole. Without them only if the status bar ends where the cutout does. */
+  Integer statusLine(int bottom) { try { android.content.res.Resources r = createPackageContext("com.android.systemui", 0).getResources(); int h = size(r, "android", "status_bar_height"), a = size(r, "android", "status_bar_camera_top_margin"), b = size(r, "android", "status_bar_camera_bottom_margin");
+      if (a + b == 0) { a = size(r, "com.android.systemui", "status_bar_padding_top"); b = size(r, "com.android.systemui", "status_bar_padding_bottom"); } return h > a + b && (a + b > 0 || bottom >= h) ? (a + h - b) / 2 : null; } catch (Exception e) { return null; } }
+  static int size(android.content.res.Resources r, String of, String name) { int id = r.getIdentifier(name, "dimen", of); return id == 0 ? 0 : r.getDimensionPixelSize(id); }
   /** HarmonyOS' own description of the screen belongs to the phone the ROM was made for: size of things (a phone is 360 units wide) and the place of the camera hole come from this one. */
   void screen() throws IOException { File f = new File(root, "sys_prod/etc/window/resources/display_manager_config.xml"), o = new File(base, "display_manager_config.xml"); if (!f.exists()) return; if (!o.exists()) java.nio.file.Files.copy(f.toPath(), o.toPath());
     android.view.WindowMetrics wm = getWindowManager().getMaximumWindowMetrics(); android.graphics.Rect b = wm.getBounds(); int w = Math.min(b.width(), b.height()), h = Math.max(b.width(), b.height());
@@ -380,32 +449,38 @@ public class Main extends Activity implements SurfaceHolder.Callback, View.OnTou
       DisplayCutout c = wm.getWindowInsets().getDisplayCutout(); if (c == null && getDisplay() != null) c = getDisplay().getCutout();
       droidmony.Cutout top = null, path = null;
       if (c != null) {
-        int rot = getDisplay() != null ? rotation() : 0;
+        int rot = getDisplay() != null ? held() : 0;
         android.graphics.Rect t = rot == 1 ? c.getBoundingRectLeft() : rot == 2 ? c.getBoundingRectBottom() : rot == 3 ? c.getBoundingRectRight() : c.getBoundingRectTop();
         if (!t.isEmpty()) top = Panel.Companion.unrotateCutout(new droidmony.Cutout(t.left, t.top, t.width(), t.height()), w, h, rot);
         android.graphics.Path p = c.getCutoutPath();
-        if (p != null) { android.graphics.RectF rf = new android.graphics.RectF(); p.computeBounds(rf, true);
-          int l = Math.round(rf.left), tp = Math.round(rf.top), pw = Math.round(rf.right) - l, ph = Math.round(rf.bottom) - tp;
-          if (pw > 0 && ph > 0) path = Panel.Companion.unrotateCutout(new droidmony.Cutout(l, tp, pw, ph), w, h, rot); }
+        if (p != null) { android.graphics.Region in = new android.graphics.Region(); in.setPath(p, new android.graphics.Region(t)); android.graphics.Rect r = in.getBounds(); // what is really cut out: the path's own bounds also hold the points it only starts from
+          if (!r.isEmpty()) path = Panel.Companion.unrotateCutout(new droidmony.Cutout(r.left, r.top, r.width(), r.height()), w, h, rot); }
       }
-      cutout = Panel.Companion.cutout(conf.get(droidmony.Settings.CUTOUT), w, top, path);
+      cutout = Panel.Companion.cutout(conf.get(droidmony.Settings.CUTOUT), w, top, path, top == null ? null : statusLine(top.getBottom()));
+      android.util.Log.i("msh", "camera hole: Android names " + top + ", its outline " + path + ", HarmonyOS gets " + cutout);
     }
     android.util.DisplayMetrics dm = getResources().getDisplayMetrics(); int ppi = Panel.Companion.physicalPpi(dm.xdpi, dm.ydpi, dm.densityDpi);
-    String s = new String(java.nio.file.Files.readAllBytes(o.toPath())); s = s.replaceFirst("<dpi>\\d+</dpi>", "<dpi>" + (pc ? Panel.Companion.pcDpi(Math.min(width, height), ppi, conf.get("pc.size")) : Math.max(80, Math.min(640, Math.round(w * 160f / 360)))) + "</dpi>");
+    boolean folds = droidmony.Identity.INSTANCE.folds(Store.firmware(base, conf));
+    String s = new String(java.nio.file.Files.readAllBytes(o.toPath())); s = s.replaceFirst("<dpi>\\d+</dpi>", "<dpi>" + (pc ? Panel.Companion.pcDpi(Math.min(width, height), ppi, conf.get("pc.size")) : Panel.Companion.phoneDpi(w, folds ? "normal" : conf.get(droidmony.Settings.UNITS))) + "</dpi>");
     if (fold != null) { String hole = cutout == null ? "" : cutout.path(); s = fold.display(s, big ? hole : "", big ? "" : hole); }
-    else { if (droidmony.Identity.INSTANCE.folds(Store.firmware(base, conf))) s = s.replaceFirst("<defaultDeviceRotationOffset>\\d+<", "<defaultDeviceRotationOffset>0<"); // it is that of the inner screen, which is not used here
+    else { if (folds) s = s.replaceFirst("<defaultDeviceRotationOffset>\\d+<", "<defaultDeviceRotationOffset>0<"); // it is that of the inner screen, which is not used here
     s = Panel.Companion.applyCutout(s, cutout); } java.nio.file.Files.write(f.toPath(), s.getBytes());
     f = new File(root, "sys_prod/etc/SceneBoard/launcher_layout_rules.json"); o = new File(base, "launcher_layout_rules.json"); if (fold != null && f.exists()) { if (!o.exists()) java.nio.file.Files.copy(f.toPath(), o.toPath()); put(f, fold.launcher(Store.read(o))); }
     // the mouse: HarmonyOS makes its steps longer on a finer and on a larger screen; with this number one step is one dot
     f = new File(root, "system/etc/multimodalinput/pointer_motion_acceleration_config.json"); if (f.exists()) put(f, Store.read(f).replaceAll("\"standard_ppi\": [0-9.]+", String.format(Locale.ROOT, "\"standard_ppi\": %.4f", droidmony.Mouse.INSTANCE.standard(touchW(), touchH(), pc ? ppi : dm.densityDpi))));
     hibernate();
+    try { new Tree(this, id).web(conf.get(droidmony.Settings.WEB)); } catch (Exception e) { android.util.Log.w("msh", "web", e); }
     // no HDR: HarmonyOS then draws everything else darker and expects the panel to shine brighter in return, which an Android app cannot order that way
     // the sound of the boot picture: without these lines it is off, or played at 0 of 15. HarmonyOS reads no parameters from vendor, so they go where it does look
     String bs = "/sys_prod/variant/region_comm/china/resource/media/audio/animationsounds/bootSound.ogg"; int hdr = conf.on("hdr") && android.os.Build.VERSION.SDK_INT >= 34 ? 1 : 0;
     int kept = droidmony.Release.Companion.official(getPackageName()) ? 131072 : 4194304; // bytes each: a package for trying things out keeps the last minutes, for the saved logs
     String log = conf.on(droidmony.Settings.JOURNAL) ? "" : "hilog.flowctrl.proc.on=true\nhilog.flowctrl.domain.on=true\nhilog.buffersize.global=" + kept + "\nhilog.buffersize.app=" + kept + "\nhilog.buffersize.core=" + kept + "\n";
-    if (new File(root, "sys_prod/etc/param").isDirectory()) put(new File(root, "sys_prod/etc/param/msh.para"), "const.bootanimation.bootsound=15\npersist.graphic.bootsound.enabled=1\n" + (pc ? "" : "const.sys.radio.vendorlib.path=/vendor/lib64/libmsh_ril.z.so\n") + "const.graphics.rgba_1010108_supported=false\npersist.sys.graphic.hdrimage.enabled=" + hdr + "\npersist.sys.graphic.hdrvideo.enabled=" + hdr + "\n" + log + Store.read(Store.parameters(this, id)));
-    f = new File(root, "sys_prod/etc/bootanimation/bootanimation_custom_config.json"); if (f.exists() && new File(root + bs).exists()) java.nio.file.Files.write(f.toPath(), new String(java.nio.file.Files.readAllBytes(f.toPath())).replaceAll("(\"cust.bootanimation.sounds\"\\s*:\\s*\")\"", "$1" + bs + "\"").getBytes());
+    if (new File(root, "sys_prod/etc/param").isDirectory()) {
+      String params = droidmony.Graphics.INSTANCE.bootParameters(pc, new File("/dev/mali0").exists(),
+          Build.HARDWARE, Build.SOC_MODEL, Store.read(Store.parameters(this, id)));
+      put(new File(root, "sys_prod/etc/param/msh.para"), "const.bootanimation.bootsound=15\npersist.graphic.bootsound.enabled=1\n" + (pc ? "" : "const.sys.radio.vendorlib.path=/vendor/lib64/libmsh_ril.z.so\n") + "const.graphics.rgba_1010108_supported=false\npersist.sys.graphic.hdrimage.enabled=" + hdr + "\npersist.sys.graphic.hdrvideo.enabled=" + hdr + "\n" + log + params);
+    }
+    f = new File(root, "sys_prod/etc/bootanimation/bootanimation_custom_config.json"); if (f.exists() && new File(root + bs).exists()) { String bc = Store.read(f); java.util.regex.Matcher bm = java.util.regex.Pattern.compile("(\"cust\\.bootanimation\\.sounds\"\\s*:\\s*\")([^\"]*)\"").matcher(bc); if (bm.find() && (bm.group(2).isEmpty() || !new File(root, bm.group(2)).exists())) put(f, bm.replaceFirst(java.util.regex.Matcher.quoteReplacement(bm.group(1) + bs + "\""))); }
     // recordings without the treatment made for the microphones of Huawei's own machines: it makes the sound of a room ten to twenty times louder
     for (Map.Entry<String, String> e : droidmony.Firmware.INSTANCE.sound(root).entrySet()) { f = new File(root, ".fake/proc/device-tree/audio_hw_config/" + e.getKey()); f.getParentFile().mkdirs(); put(f, e.getValue()); }
     f = new File(root, "sys_prod/etc/audio/audio_effect_config.xml"); if (f.exists()) put(f, Store.read(f).replaceAll("\\s*<devicePort type=\"DEVICE_TYPE_MIC\" effectChain=\"EFFECTCHAIN_(RECORD|TRANS|VOICE_MESSAGE)\"/>", ""));
@@ -438,7 +513,7 @@ public class Main extends Activity implements SurfaceHolder.Callback, View.OnTou
   final android.content.BroadcastReceiver power = new android.content.BroadcastReceiver() { public void onReceive(android.content.Context c, android.content.Intent i) { battery(i); } };
   final android.content.BroadcastReceiver zones = new android.content.BroadcastReceiver() { public void onReceive(android.content.Context c, android.content.Intent i) { String z = i.getStringExtra("time-zone"); if (z != null) java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone(z)); zone(); } };
   /** The interfaces HarmonyOS sees (runtime/net.cc): their folders in /sys, the cable's fixed address and the Wi-Fi network to join, from Android's connection of the moment. */
-  Net net; void cable() throws Exception { if (net == null) net = new Net(this, new File(base, "run"), new File(root, "dev/msh"), pc, conf); net.modem(); net.save(); net.refreshScanCacheAsync(); net.known(new File(root, "data/service/el1/public/wifi/device_config.conf")); for (String i : new String[]{"lo", "eth0", "wlan0", "rmnet0"}) { boolean e = !i.equals("lo"), wl = i.equals("wlan0"), rm = i.equals("rmnet0"); File d = new File(root, "sys/class/net/" + i); new File(d, "statistics").mkdirs(); String[] v = {"address", e ? "02:6d:73:68:00:0" + (rm ? 3 : wl ? 2 : 1) : "00:00:00:00:00:00", "mtu", e ? "1500" : "65536", "carrier", "1", "operstate", e ? "up" : "unknown", "type", e ? "1" : "772", "speed", "1000", "duplex", "full", "ifindex", rm ? "4" : wl ? "3" : e ? "2" : "1", "flags", e ? "0x1003" : "0x9"}; for (int k = 0; k < v.length; k += 2) put(new File(d, v[k]), v[k + 1] + "\n"); for (String s : "rx_bytes tx_bytes rx_packets tx_packets rx_errors tx_errors rx_dropped tx_dropped".split(" ")) put(new File(d, "statistics/" + s), "0\n"); }
+  volatile Net net; void cable() throws Exception { if (net == null) net = new Net(this, new File(base, "run"), new File(root, "dev/msh"), pc, conf); net.modem(); net.save(); net.refreshScanCacheAsync(); net.known(new File(root, "data/service/el1/public/wifi/device_config.conf")); for (String i : new String[]{"lo", "eth0", "wlan0", "rmnet0"}) { boolean e = !i.equals("lo"), wl = i.equals("wlan0"), rm = i.equals("rmnet0"); File d = new File(root, "sys/class/net/" + i); new File(d, "statistics").mkdirs(); String[] v = {"address", e ? "02:6d:73:68:00:0" + (rm ? 3 : wl ? 2 : 1) : "00:00:00:00:00:00", "mtu", e ? "1500" : "65536", "carrier", "1", "operstate", e ? "up" : "unknown", "type", e ? "1" : "772", "speed", "1000", "duplex", "full", "ifindex", rm ? "4" : wl ? "3" : e ? "2" : "1", "flags", e ? "0x1003" : "0x9"}; for (int k = 0; k < v.length; k += 2) put(new File(d, v[k]), v[k + 1] + "\n"); for (String s : "rx_bytes tx_bytes rx_packets tx_packets rx_errors tx_errors rx_dropped tx_dropped".split(" ")) put(new File(d, "statistics/" + s), "0\n"); }
     int m = net.prefix == 0 ? 0 : -1 << (32 - net.prefix); String mask = (m >>> 24) + "." + (m >> 16 & 255) + "." + (m >> 8 & 255) + "." + (m & 255); File f = new File(root, "system/etc/communication/netmanager_ext/ethernet_interfaces.json"); if (f.getParentFile().isDirectory()) put(f, "{\n \"config_ethernet_interfaces\":[ { \"iface\":\"eth0\", \"caps\":[ 11, 12, 15 ], \"ip\":\"" + net.ip.getHostAddress() + "\", \"gateway\":\"" + net.gw.getHostAddress() + "\", \"dns\":\"" + net.dns.getHostAddress() + "\", \"netmask\":\"" + mask + "\", \"route\":\"0.0.0.0\", \"routemask\":\"0.0.0.0\" } ]\n}\n");
     // the setup guide without the pages of Huawei's anti-theft lock and recovery keys, at the owner's wish: they ask Huawei's own trusted apps, which this system does not have (README, "Setup guide")
     f = new File(root, "sys_prod/etc/oobe"); if (f.getParentFile().isDirectory()) f.mkdirs(); if (f.isDirectory()) put(new File(f, "oobe_page.json"), "[{\"key\":\"activation_lock\",\"action\":\"delete\"},{\"key\":\"activation_lock_fail\",\"action\":\"delete\"},{\"key\":\"recover_key\",\"action\":\"delete\"},{\"key\":\"recovery_key_cloud\",\"action\":\"delete\"}]\n"); }
@@ -455,23 +530,23 @@ public class Main extends Activity implements SurfaceHolder.Callback, View.OnTou
   /** Runs HarmonyOS until it switches itself off, and starts it again when it asks for that or has broken down. */
   final Runnable volumeHeld = () -> { if (frames() == 0) { menu = true; nudge(); } };
   Recovery rec; volatile boolean menu; // the menu is wanted: volume up during the start, or Droidmony's own page
-  void boot() throws Exception { int me, quick = 0; synchronized (Main.class) { me = ++turn; } rec = new Recovery(this, root); while (mine(me)) { if (init == null || !init.isAlive()) { rec.rest(); String w = rec.note(); if (!w.isEmpty() || menu) { menu = false; monitor.setPhase(droidmony.Stage.RECOVERY); android.util.Log.i("msh", "recovery: " + (w.isEmpty() ? "wanted by the user" : w)); int r; boolean now = !w.isEmpty(); do { r = rec.official(() -> mine(me), now); now = false; } while (rec.again); rec.taken(); if (r == Recovery.FAILED) { if (w.equals("wipe") && !rec.wiped) { rec.busy(); try { rec.wipe(); } finally { rec.close(); } r = Recovery.START; } else r = rec.menu(() -> mine(me)); } if (r == Recovery.OFF) { if (mine(me)) h.post(this::finishAndRemoveTask); return; } } logo(true); rec.ready(); }
-      long t = SystemClock.elapsedRealtime(); boolean off; try { off = once(me); } finally { senSleep(false); } if (!mine(me)) return; if (init == null) { if (bad != null) refuse(bad); return; } android.util.Log.i("msh", "HarmonyOS has ended" + (off ? ": switched off" : ", again")); init.destroyForcibly(); if (helper != null) helper.destroyForcibly(); for (int i = 0; i < 40 && left(true) > 0; i++) Thread.sleep(100); init = helper = null; Inside.forget(); logo(!off && bad == null); forget(); if (bad != null) { refuse(bad); return; } if (off) { h.post(this::finishAndRemoveTask); return; }
+  void boot() throws Exception { int me, quick = 0; droidmony.Phantom.Ends ends = new droidmony.Phantom.Ends(); synchronized (Main.class) { me = ++turn; } rec = new Recovery(this, root); while (mine(me)) { if (init == null || !init.isAlive()) { rec.rest(); String w = rec.note(); if (!w.isEmpty() || menu) { menu = false; monitor.setPhase(droidmony.Stage.RECOVERY); android.util.Log.i("msh", "recovery: " + (w.isEmpty() ? "wanted by the user" : w)); int r; boolean now = !w.isEmpty(); do { r = rec.official(() -> mine(me), now); now = false; } while (rec.again); rec.taken(); if (r == Recovery.FAILED) { if (w.equals("wipe") && !rec.wiped) { rec.busy(); try { rec.wipe(); } finally { rec.close(); } r = Recovery.START; } else r = rec.menu(() -> mine(me)); } if (r == Recovery.OFF) { if (mine(me)) h.post(this::finishAndRemoveTask); return; } } logo(true); rec.ready(); }
+      long t = SystemClock.elapsedRealtime(); boolean off; try { off = once(me); } finally { setSleeping(false); } if (!mine(me)) return; if (init == null) { if (bad != null) refuse(bad); return; } android.util.Log.i("msh", "HarmonyOS has ended" + (off ? ": switched off" : ", again")); int code = init.isAlive() ? -1 : init.exitValue(); if (bad == null && !menu && ends.twice(SystemClock.elapsedRealtime(), code, !Limits.INSTANCE.processes(this))) bad = Refusal.killed(this); init.destroyForcibly(); if (helper != null) helper.destroyForcibly(); for (int i = 0; i < 40 && left(true) > 0; i++) Thread.sleep(100); init = helper = null; Inside.forget(); logo(!off && bad == null); forget(); if (bad != null) { refuse(bad); return; } if (off) { h.post(this::finishAndRemoveTask); return; }
       quick = !menu && SystemClock.elapsedRealtime() - t < 60000 ? quick + 1 : 0; if (quick == 3) { quick = 0; menu = true; } } } // three starts in a row that ended within a minute: something is broken, the menu can help
   /** One run; true if HarmonyOS wanted to be switched off. */
   boolean once(int me) throws Exception { monitor.setPhase(droidmony.Stage.PREPARE); if (!new File(root, "system/bin/init").exists()) { bad = Refusal.of(this, new File(root, "system/bin/init") + ": no such file"); return false; }
-    if (init == null || !init.isAlive()) { wipe(new File(root, "dev/unix")); wipe(new File(root, "dev/__parameters__")); dirs(); answered.await(2, java.util.concurrent.TimeUnit.MINUTES); if (pc) { sized.await(10, java.util.concurrent.TimeUnit.SECONDS); if (width == 0) { bad = Refusal.of(this, "The screen did not turn on its side."); return false; } } Refusal no = Installer.before(this, id, conf, eye); if (no == Installer.NOT_NOW) { h.post(this::finishAndRemoveTask); return false; } if (no != null) { bad = no; return false; } h.post(report::hide); screen(); identity(); touchscreen(); cable(); Journal.turn(base); logged = false; Store.sweep(id); helper(); init = run(new File(base, "run/init.log"), Gpu.environment(), rt, "1" + root.getPath(), "/system/bin/init", "/bin/init", "--second-stage", "0"); }
+    if (init == null || !init.isAlive()) { wipe(new File(root, "dev/unix")); wipe(new File(root, "dev/__parameters__")); dirs(); answered.await(2, java.util.concurrent.TimeUnit.MINUTES); if (pc) { sized.await(10, java.util.concurrent.TimeUnit.SECONDS); if (width == 0) { bad = Refusal.of(this, "The screen did not turn on its side."); return false; } } Refusal no = Installer.before(this, id, conf, eye); if (no == Installer.NOT_NOW) { h.post(this::finishAndRemoveTask); return false; } if (no != null) { bad = no; return false; } h.post(report::hide); screen(); identity(); touchscreen(); cable(); Journal.turn(base); logged = false; Store.sweep(id); helper(); init = run(new File(base, "run/init.log"), Gpu.environment(conf), rt, "1" + root.getPath(), "/system/bin/init", "/bin/init", "--second-stage", "0"); }
     monitor.setPhase(droidmony.Stage.INIT);
-    senSleep(false);
-    int few = 0, dark = 0; boolean drawn = false, sleeping = false; for (int k = 0; mine(me); k++) { if (!drawn && frames() > 0) { drawn = true; logo(false); show(""); h.post(this::pip); } if (!init.isAlive()) { int e = init.exitValue(); droidmony.Fault x = mine(me) && !menu ? monitor.over(e) : null; if (x != null) bad = Refusal.of(this, x, monitor.report(x.getProgram())); return e == 43; } droidmony.Fault x = monitor.fault(); if (x != null) { bad = Refusal.of(this, x, monitor.report(x.getProgram())); return false; } if (menu) { monitor.setPhase(droidmony.Stage.STOPPING); orderly(); return false; } command(); changed(); knob();
+    setSleeping(false);
+    int few = 0, dark = 0; boolean drawn = false; for (int k = 0; mine(me); k++) { if (!drawn && frames() > 0) { drawn = true; logo(false); show(""); h.post(this::pip); } if (!init.isAlive()) { int e = init.exitValue(); droidmony.Fault x = mine(me) && !menu ? monitor.over(e) : null; if (x != null) bad = Refusal.of(this, x, monitor.report(x.getProgram())); return e == 43; } droidmony.Fault x = monitor.fault(); if (x != null) { bad = Refusal.of(this, x, monitor.report(x.getProgram())); return false; } if (menu) { monitor.setPhase(droidmony.Stage.STOPPING); orderly(); return false; } command(); changed(); knob();
       boolean off = asleep() != 0 && frames() > 0; dark = off ? dark + 1 : 0; boolean z = dark > 4 && !inPip; /* not while it switches off */
-      if (z != sleeping) { sleeping = z; senSleep(z); h.post(() -> { if (inFront()) shaking(!z); }); }
+      if (z != sleeping) setSleeping(z);
       if (net != null) { if (!z || k % 2 == 0) net.traffic(); if (k % (z ? 16 : 8) == 0) net.radio(); }
-      Journal.trim(base); if (drawn && !logged && conf.on("log.all")) { logged = true; run(new File(base, "run/hilog.log"), rt, root.getPath(), "/system/bin/hilog", "hilog"); } if (pad) { boolean up = drawn && monitor.getDone(), on = up && !shut(); if (on != free || !up && pose != 1) h.post(() -> turns(on, up)); } else if (drawn && !z && lying() && !shut()) h.post(this::rise); if (drawn && !z) Inside.follow(this, id, monitor.getDone());
+      Journal.trim(base); if (drawn && !logged && conf.on("log.all")) { logged = true; run(new File(base, "run/hilog.log"), rt, root.getPath(), "/system/bin/hilog", "hilog"); } if (pad) { boolean up = drawn && monitor.getDone(), on = up && !shut(); if (on != free || !up && pose != 1) h.post(() -> turns(on, up)); } else if (drawn && !z && lying() && !shut()) h.post(this::rise); if (drawn && !z && !bgBlocked) Inside.follow(this, id, monitor.getDone());
       boolean enough = frames() == 0 || drawn && few == 0 && k % 2 != 0 || alive(8);
       h.post(() -> wake.show(z, name(), java.util.TimeZone.getTimeZone(zoneName()))); few = !enough ? few + 1 : 0; if (few == 8) return false;
       boolean waking = z && SystemClock.elapsedRealtime() < wakeUntil;
-      int nap = !drawn ? 50 : few > 0 || dark > 0 && !z ? 700 : z ? (waking ? 250 : 2800) : 1400;
+      int nap = !drawn ? 50 : bgBlocked ? 4000 : few > 0 || dark > 0 && !z ? 700 : z ? (waking ? 250 : 2800) : 1400;
       for (int i = 0; i < (drawn ? 1 : 14) && (drawn || frames() == 0) && !menu; i++) { synchronized (napLock) { if (!nudged) napLock.wait(nap); nudged = false; } } } return false; }
   /** Whether at least `need` programs inside HarmonyOS still run; stops reading /proc as soon as that many have answered. */
   static boolean alive(int need) { byte[] b = new byte[5]; String[] ps = new File("/proc").list(); if (ps != null) for (String p : ps) if (!p.isEmpty() && Character.isDigit(p.charAt(0))) try (FileInputStream f = new FileInputStream("/proc/" + p + "/cmdline")) { if (f.read(b) == 5 && b[0] == 'm' && b[1] == 's' && b[2] == 'h' && b[3] == 0 && --need == 0) return true; } catch (IOException e) { } return false; }
@@ -497,6 +572,7 @@ public class Main extends Activity implements SurfaceHolder.Callback, View.OnTou
         Vibrator v = vibDev;
         if (v == null || !v.hasVibrator()) continue;
         int op = b[0], dur = b[1], amp = b[2], fx = b[3], cnt = b[4];
+        if (op != 0 && bgQuiet) continue;
         boolean ampOk = v.hasAmplitudeControl();
         try {
           if (op == 0) {
@@ -561,7 +637,7 @@ public class Main extends Activity implements SurfaceHolder.Callback, View.OnTou
   static final java.util.HashMap<Integer, android.hardware.SensorEventListener> senActive = new java.util.HashMap<>();
   static final java.util.HashMap<Integer, Integer> senPeriod = new java.util.HashMap<>();
   static final java.util.HashSet<Integer> senLive = new java.util.HashSet<>();
-  static volatile boolean senDark, senShown = true;
+  static volatile boolean senAllowed = true;
   static void senRegister(int ohType, int reqUs) {
     android.hardware.SensorManager sm = senMgr;
     android.hardware.Sensor s = senMap.get(ohType);
@@ -574,7 +650,7 @@ public class Main extends Activity implements SurfaceHolder.Callback, View.OnTou
     int floor = ohType == 2 || ohType == 259 || ohType == 262 || ohType == 277 ? 10000 : 20000;
     if (us < floor) us = floor;
     senPeriod.put(ohType, us);
-    if (senDark || !senShown) return;
+    if (!senAllowed) return;
     final int type = ohType;
     android.hardware.SensorEventListener li = new android.hardware.SensorEventListener() {
       public void onSensorChanged(android.hardware.SensorEvent e) {
@@ -594,13 +670,16 @@ public class Main extends Activity implements SurfaceHolder.Callback, View.OnTou
     };
     if (sm.registerListener(li, s, us, senHandler)) senActive.put(ohType, li);
   }
-  /** Unhooks Android's sensors while HarmonyOS' screen is off or Droidmony is in the background, and puts them back when it returns. */
-  static void senSleep(boolean dark) { synchronized (senActive) { if (senDark == dark) return; senDark = dark; senSync(); } }
-  static void senWindow(boolean shown) { synchronized (senActive) { if (senShown == shown) return; senShown = shown; senSync(); } }
-  static void senSync() {
-    android.hardware.SensorManager sm = senMgr; if (sm == null) return;
-    if (senDark || !senShown) { for (android.hardware.SensorEventListener li : senActive.values()) sm.unregisterListener(li); senActive.clear(); }
-    else for (int type : new java.util.ArrayList<>(senLive)) if (!senActive.containsKey(type)) senRegister(type, senPeriod.getOrDefault(type, 20000));
+  /** Unhooks Android's sensors while HarmonyOS' screen is off or background running is paused, and puts them back when active again. */
+  static void senWindow(boolean allowed) {
+    synchronized (senActive) {
+      if (senAllowed == allowed) return;
+      senAllowed = allowed;
+      android.hardware.SensorManager sm = senMgr;
+      if (sm == null) return;
+      if (!senAllowed) { for (android.hardware.SensorEventListener li : senActive.values()) sm.unregisterListener(li); senActive.clear(); }
+      else for (int type : new java.util.ArrayList<>(senLive)) if (!senActive.containsKey(type)) senRegister(type, senPeriod.getOrDefault(type, 20000));
+    }
   }
   static void senStopAll() {
     android.hardware.SensorManager sm = senMgr;
@@ -674,6 +753,7 @@ public class Main extends Activity implements SurfaceHolder.Callback, View.OnTou
   static final ArrayList<android.location.LocationListener> gpsListeners = new ArrayList<>();
   static android.os.CancellationSignal gpsCancel;
   static volatile boolean gpsActive;
+  static volatile boolean gpsAllowed = true, gpsWant;
   static volatile long gpsIntervalMs = 1000L;
   static volatile long gpsLastGpsMs;
   static volatile long gpsLastEmitMs;
@@ -737,7 +817,7 @@ public class Main extends Activity implements SurfaceHolder.Callback, View.OnTou
     gpsLastRealMs = now;
     gpsSend(loc, false);
   }
-  static void gpsStopAll() {
+  static void gpsStopListeners() {
     android.location.LocationManager lm = gpsMgr;
     synchronized (gpsLock) {
       boolean was = gpsActive;
@@ -751,15 +831,42 @@ public class Main extends Activity implements SurfaceHolder.Callback, View.OnTou
       if (was) android.util.Log.i("msh", "gps stop");
     }
   }
+  static void gpsStopAll() {
+    synchronized (gpsLock) { gpsWant = false; }
+    gpsStopListeners();
+  }
+  static void gpsWindow(boolean allowed) {
+    Handler gh;
+    boolean restart;
+    synchronized (gpsLock) {
+      if (gpsAllowed == allowed) return;
+      gpsAllowed = allowed;
+      gh = gpsHandler;
+      restart = allowed && gpsWant && !gpsActive;
+    }
+    if (!allowed) gpsStopListeners();
+    else if (restart && gh != null) gh.post(Main::gpsBegin);
+  }
   static void gpsStart(int intervalMs) {
+    long iv = Math.max(500L, Math.min(30_000L, intervalMs > 0 ? intervalMs : 1000L));
+    synchronized (gpsLock) {
+      gpsWant = true;
+      gpsIntervalMs = iv;
+      if (!gpsAllowed) return;
+    }
+    gpsBegin();
+  }
+  static void gpsBegin() {
     android.content.Context ctx = appCtx;
     android.location.LocationManager lm = gpsMgr;
     if (ctx == null || lm == null || gpsThread == null || gpsHandler == null) return;
     boolean fine = ctx.checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION) == android.content.pm.PackageManager.PERMISSION_GRANTED;
     boolean coarse = ctx.checkSelfPermission(android.Manifest.permission.ACCESS_COARSE_LOCATION) == android.content.pm.PackageManager.PERMISSION_GRANTED;
     if (!fine && !coarse) { android.util.Log.w("msh", "gps start: no location permission"); return; }
-    long iv = Math.max(500L, Math.min(30_000L, intervalMs > 0 ? intervalMs : 1000L));
-    gpsStopAll();
+    synchronized (gpsLock) {
+      if (!gpsAllowed || !gpsWant) return;
+    }
+    gpsStopListeners();
     List<String> all;
     try { all = lm.getAllProviders(); } catch (RuntimeException e) { return; }
     String[] want = fine
@@ -768,9 +875,12 @@ public class Main extends Activity implements SurfaceHolder.Callback, View.OnTou
     android.location.Location best = null;
     long nowWall = System.currentTimeMillis();
     StringBuilder started = new StringBuilder();
+    long iv;
     synchronized (gpsLock) {
+      if (!gpsAllowed || !gpsWant) return;
+      if (gpsActive || !gpsListeners.isEmpty()) gpsStopListeners();
+      iv = gpsIntervalMs;
       gpsActive = true;
-      gpsIntervalMs = iv;
       gpsLoggedFix = false;
       Looper looper = gpsThread.getLooper();
       Handler gh = gpsHandler;
@@ -801,13 +911,13 @@ public class Main extends Activity implements SurfaceHolder.Callback, View.OnTou
         catch (SecurityException | IllegalArgumentException e) { android.util.Log.w("msh", "gps current " + currentProvider + ": " + e); }
       }
       gh.postDelayed(gpsPulse, Math.max(1000L, iv));
+      if (best != null) {
+        gpsLastLoc = best;
+        gpsLastRealMs = SystemClock.elapsedRealtime();
+      }
     }
     android.util.Log.i("msh", "gps start: iv=" + iv + "ms providers=" + started + " cached=" + (best != null));
-    if (best != null) {
-      gpsLastLoc = best;
-      gpsLastRealMs = SystemClock.elapsedRealtime();
-      gpsSend(best, true);
-    }
+    if (best != null && gpsActive) gpsSend(best, true);
   }
   void gpsInit() {
     android.location.LocationManager lm = getApplicationContext().getSystemService(android.location.LocationManager.class);
@@ -848,7 +958,7 @@ public class Main extends Activity implements SurfaceHolder.Callback, View.OnTou
         java.nio.ByteBuffer bb = java.nio.ByteBuffer.wrap(buf).order(java.nio.ByteOrder.LITTLE_ENDIAN);
         int id = bb.getInt(0), op = bb.getInt(4), sec = bb.getInt(8);
         String ssid = cstr(buf, 12, 33), bssid = cstr(buf, 45, 18), psk = cstr(buf, 63, 65);
-        java.util.concurrent.ExecutorService exec = op == 1 ? scanExec : op == 2 ? connExec : null;
+        java.util.concurrent.ExecutorService exec = op == 1 ? scanExec : (op == 2 || op == 3 || op == 4) ? connExec : null;
         if (exec == null) { wifiDone(id, -1); continue; }
         exec.execute(() -> {
           int res = -1;
@@ -866,5 +976,5 @@ public class Main extends Activity implements SurfaceHolder.Callback, View.OnTou
     t.setDaemon(true);
     t.start();
   }
-  protected void onDestroy() { super.onDestroy(); if (isFinishing()) { senStopAll(); gpsStopAll(); if (net != null) net.close(); ShizukuBridge.unbind(); if (senThread != null) { senThread.quitSafely(); senThread = null; } if (gpsThread != null) { gpsThread.quitSafely(); gpsThread = null; } if (vibDev != null) try { vibDev.cancel(); } catch (RuntimeException e) { } if (monitor != null) monitor.end(); Running.end(this); Notices.end(this); synchronized (Main.class) { turn++; } if (init != null) init.destroyForcibly(); if (helper != null) helper.destroyForcibly(); left(true); android.os.Process.killProcess(android.os.Process.myPid()); } }
+  protected void onDestroy() { super.onDestroy(); if (isFinishing()) { h.removeCallbacks(bgApply); try { unregisterReceiver(appState); } catch (IllegalArgumentException ignored) { } quiet(false); senStopAll(); gpsStopAll(); if (net != null) net.close(); ShizukuBridge.unbind(); if (senThread != null) { senThread.quitSafely(); senThread = null; } if (gpsThread != null) { gpsThread.quitSafely(); gpsThread = null; } if (vibDev != null) try { vibDev.cancel(); } catch (RuntimeException e) { } if (monitor != null) monitor.end(); Running.end(this); Notices.end(this); synchronized (Main.class) { turn++; } if (init != null) init.destroyForcibly(); if (helper != null) helper.destroyForcibly(); left(true); android.os.Process.killProcess(android.os.Process.myPid()); } }
 }

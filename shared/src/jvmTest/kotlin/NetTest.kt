@@ -52,7 +52,21 @@ class NetTest {
     @Test fun resumeEtagAndVerify() {
         val dir = java.io.File(System.getProperty("java.io.tmpdir"), "fw-resume-" + System.nanoTime()); dir.mkdirs()
         try {
-            assertEquals("Droidmony_pura70-7.0.0.130_update_full_base.zip", Firmware.cacheName(Firmware.offers.first(), null, ""))
+            assertEquals(listOf("pura80-7.0.0.111", "matex7-7.0.0.130", "matebook-7.0.0.105", "matepadair-7.0.0.130"), Firmware.offers.filter { it.primary }.map { it.id })
+            assertEquals("Droidmony_pura80-7.0.0.111_update_full_base.zip", Firmware.cacheName(Firmware.offers.first(), null, ""))
+            val p70 = Firmware.offers.first { it.id == "pura70-7.0.0.130" }
+            assertFalse(p70.primary)
+            assertEquals("Droidmony_pura70-7.0.0.130_update_full_base.zip", Firmware.cacheName(p70, null, ""))
+            val p80Pack = droidmony.Pack("LMU-AL10", "20700111", 0L, 0L, 0L)
+            assertEquals("pura80-7.0.0.111", p80Pack.offer?.id)
+            assertEquals("pura80-7.0.0.111", p80Pack.exactOffer?.id)
+            assertEquals("7.0.0.111 SP22", p80Pack.offerVersion)
+            assertEquals(17_000_000_000L to 11_000_000_000L, Firmware.room(p80Pack.offer, "phone"))
+            assertEquals(13_000_000_000L to 11_500_000_000L, Firmware.room(p70, "phone"))
+            assertEquals(19_500_000_000L to 17_000_000_000L, Firmware.room(Firmware.offers.first { it.id == "matex7-7.0.0.130" }, "phone"))
+            assertTrue(Firmware.UNPACK_SKIP.toByteArray(Charsets.UTF_8).size <= 390, "UNPACK_SKIP exceeds native/image.cc 390-byte JNI limit")
+            assertTrue(Firmware.UNPACK_SKIP.lines().all { it.removePrefix("!").startsWith("/") })
+            assertTrue("!/chip_prod/etc/camera/cnnmodel/xtcode" in Firmware.UNPACK_SKIP.lines())
             data = makeValidFirmwareZip(18 * 1024 * 1024)
             val part = java.io.File(dir, "fw.zip.part"); val dest = java.io.File(dir, "fw.zip"); val meta = java.io.File(dir, "fw.zip.meta")
             val url = "https://update.dbankcdn.com/x.zip"

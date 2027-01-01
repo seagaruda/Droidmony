@@ -22,8 +22,9 @@ To find your GPU: Android's settings name the chip under "About phone", and Droi
 | **Mali-G720** | **POCO X7 Pro**, Dimensity 8400-Ultra, Android 17, kernel 6.1 | Start, home screen (60–120 FPS), camera (Pura 70 Pro+ 7.0.0.107 SP8) | Sound, microphone, network, a long run |
 | **Mali-G715 MC7** | **Pixel 9 Pro** (Tensor G4) / **Pixel 8 Pro** (Tensor G3), Mali-G715, kbase 1.38 | Start, setup guide, home screen, settings, WLAN (Pura 70 Pro+ 7.0.0.107 SP8) | Apps, camera, a long run |
 | **Mali-G76 MP16** | **Honor 30 Pro** (EBG-AN00, pre-spin-off Huawei/HONOR), Kirin 990 5G, 8 GB, HarmonyOS 4.2.0.121 / Android 12, Linux 5.10.43, kbase JM 11.38 | Start, boot logo, setup guide, home screen, settings, WLAN, browser, camera app (photos saved), Huawei Video, HAP installs (PiliNara, ZhihuPlus), lock/sleep/wake, touch, 7-hour idle run | Everyday physical rotation, other Kirin 990 models |
+| **Mali-G76 MP16** | **Huawei Mate 30 5G** (TAS-AN00), Kirin 990 5G, 8 GB, HarmonyOS 4.2.0 / Android 12, Linux 5.10.43 | Start, home screen, settings, control center, Huawei Video portrait/landscape, physical rotation without crash, 50-60 fps (v0.3.0) | Long run, camera |
 
-On these Pixels, PanVK times out on the second command stream when three share a queue group. Droidmony asks PanVK for a group per stream on Tensor G3 and G4. This also turns off incremental rendering, so a scene that fills the tiler heap may still fail. See [panvk-kbase-android #46](https://github.com/zenithblue-oss/panvk-kbase-android/issues/46).
+On these Pixels, PanVK times out on the second command stream when three share a queue group. Droidmony asks PanVK for a group per stream on Tensor G3 and G4; on other Mali phones the switch "Mali compatibility mode" on the container's page "System" does the same. This also turns off incremental rendering, so a scene that fills the tiler heap may still fail. See [panvk-kbase-android #46](https://github.com/zenithblue-oss/panvk-kbase-android/issues/46).
 
 ## May work, by phone
 
@@ -46,7 +47,7 @@ For Job Manager GPUs such as the Mali-G76 in Kirin 990, Droidmony bundles `vulka
 
 | Mali GPU | Chips | Notes |
 |---|---|---|
-| G76 MP16 | Kirin 990 4G/5G | Honor 30 Pro (EBG-AN00) reaches the home screen and runs apps on HarmonyOS 4.2 / Android 12 / kernel 5.10.43 / kbase 11.38 (HarmonyOS 4.2 upgrades Kirin 990 to Linux 5.10; EMUI's older Linux 4.14 kernel is not supported). P40, Mate 30 and other Kirin 990 phones run the same GPU and kbase family and are likely to work, but have not been tested with Droidmony. |
+| G76 MP16 | Kirin 990 4G/5G | Honor 30 Pro (EBG-AN00) and Huawei Mate 30 5G (TAS-AN00) reach the home screen and run apps on HarmonyOS 4.2 / Android 12 / kernel 5.10.43 / kbase 11.38 (HarmonyOS 4.2 upgrades Kirin 990 to Linux 5.10; EMUI's older Linux 4.14 kernel is not supported). P40 and other Kirin 990 phones run the same GPU and kbase family and are likely to work, but have not been tested with Droidmony. |
 | G78, G77, G68, G57, G72, G71, G52, G51, G31 | Pixel 6, Galaxy S21 (Exynos), Helio G99 and many cheaper phones | PanVK knows them and the job-manager fences may work on kernels with the same ioctls, but Droidmony has not been tested on them. Some are slow for HarmonyOS' glass effects. |
 
 The same model can be sold with different chips: look at the chip, not only at the name. Phones with little memory or a small GPU (7200, 7300) may start and still be too slow to use.

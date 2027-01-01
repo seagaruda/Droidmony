@@ -1,5 +1,6 @@
 package moe.n4tsu.ash;
 
+import android.content.AttributionSource;
 import android.content.Context;
 import android.net.wifi.ScanResult;
 import android.net.wifi.WifiConfiguration;
@@ -10,8 +11,10 @@ import android.os.IBinder;
 import android.system.Os;
 import android.util.Log;
 import droidmony.WifiScan;
+import java.io.BufferedReader;
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
+import java.io.InputStreamReader;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
 import java.nio.charset.StandardCharsets;
@@ -21,6 +24,7 @@ import java.util.Locale;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 
 /** Shizuku UserService running inside Shizuku's privileged process (shell UID 2000 or root UID 0). */
 @SuppressWarnings({"deprecation", "unchecked"})
@@ -37,12 +41,26 @@ public class PrivilegedService extends IPrivilegedService.Stub {
   }
 
   @Override public void destroy() { System.exit(0); }
-  @Override public void exit() { System.exit(0); }
-  @Override public int uid() { return Os.getuid(); }
+
+  @Override public int setWifiHotspot(boolean enabled) {
+    Context base = baseContext();
+    if (android.os.Build.VERSION.SDK_INT < droidmony.Hotspot.MIN_SDK || !isShell() || base == null || !isAllowedCaller()) return -2;
+    long token = android.os.Binder.clearCallingIdentity();
+    try { return HotspotControl.set(base, enabled); }
+    finally { android.os.Binder.restoreCallingIdentity(token); }
+  }
+
+  @Override public boolean watchHotspotClients(android.os.ResultReceiver receiver) {
+    Context base = baseContext();
+    if (android.os.Build.VERSION.SDK_INT < droidmony.Hotspot.MIN_SDK || !isShell() || base == null || !isAllowedCaller()) return false;
+    long token = android.os.Binder.clearCallingIdentity();
+    try { return HotspotControl.watch(base, receiver); }
+    finally { android.os.Binder.restoreCallingIdentity(token); }
+  }
 
   private boolean isShell() { return Os.getuid() == 2000; }
 
-  private Context opContext() {
+  private Context baseContext() {
     Context base = this.context;
     if (base == null) {
       try {
@@ -52,6 +70,23 @@ public class PrivilegedService extends IPrivilegedService.Stub {
         Log.w(TAG, "currentApplication: " + t);
       }
     }
+    return base;
+  }
+
+  private boolean isAllowedCaller() {
+    Context base = baseContext();
+    if (base == null) return false;
+    int calling = android.os.Binder.getCallingUid();
+    if (this.context != null) return calling == this.context.getApplicationInfo().uid;
+    try {
+      return calling == base.getPackageManager().getPackageUid("moe.n4tsu.ash", 0);
+    } catch (Throwable t) {
+      return calling == base.getApplicationInfo().uid;
+    }
+  }
+
+  private Context opContext() {
+    Context base = baseContext();
     if (base == null) return null;
     // Only map UID 2000 -> com.android.shell. UID 0 (root) does NOT own "android" (UID 1000) and uses cmd wifi / IWifiManager("root").
     if (isShell()) {
@@ -69,61 +104,101 @@ public class PrivilegedService extends IPrivilegedService.Stub {
     return ctx == null ? null : ctx.getSystemService(WifiManager.class);
   }
 
-  private static String runCmd(String... args) {
+  private interface StreamReader { void read(InputStream in) throws Exception; }
+
+  private static int runProcess(long timeoutMs, StreamReader readerTask, String... args) {
     Process p = null;
+    Thread reader = null;
+    AtomicReference<Throwable> readErr = new AtomicReference<>();
     try {
       ProcessBuilder pb = new ProcessBuilder(args);
       pb.redirectErrorStream(true);
       p = pb.start();
-      ByteArrayOutputStream out = new ByteArrayOutputStream();
-      byte[] buf = new byte[4096];
-      try (InputStream in = p.getInputStream()) {
-        int n;
-        while ((n = in.read(buf)) >= 0) {
-          out.write(buf, 0, n);
-          if (out.size() >= 65536) break;
+      final InputStream in = p.getInputStream();
+      reader = new Thread(() -> {
+        try (InputStream s = in) {
+          readerTask.read(s);
+        } catch (Throwable t) {
+          readErr.compareAndSet(null, t);
         }
+      }, "msh-cmd-read");
+      reader.setDaemon(true);
+      reader.start();
+      if (!p.waitFor(timeoutMs, TimeUnit.MILLISECONDS)) {
+        p.destroyForcibly();
+        try { in.close(); } catch (Throwable ignored) { }
+        try { reader.join(500); } catch (InterruptedException ie) { Thread.currentThread().interrupt(); }
+        Log.w(TAG, "cmd timeout: " + (args.length > 2 ? args[2] : args[0]));
+        return -1;
       }
-      p.waitFor(5, TimeUnit.SECONDS);
+      try { reader.join(1000); } catch (InterruptedException ie) { Thread.currentThread().interrupt(); }
+      Throwable err = readErr.get();
+      if (err != null) Log.w(TAG, "cmd read: " + err);
+      return p.exitValue();
+    } catch (InterruptedException ie) {
+      Thread.currentThread().interrupt();
+      return -1;
+    } catch (Throwable t) {
+      Log.w(TAG, "runProcess: " + t);
+      return -1;
+    } finally {
+      if (p != null && p.isAlive()) p.destroyForcibly();
+      if (reader != null && reader.isAlive()) reader.interrupt();
+    }
+  }
+
+  private static String runCmd(String... args) {
+    ByteArrayOutputStream out = new ByteArrayOutputStream();
+    int code = runProcess(5000, in -> {
+      byte[] buf = new byte[4096];
+      int n;
+      while ((n = in.read(buf)) >= 0) {
+        if (out.size() < 65536) out.write(buf, 0, Math.min(n, 65536 - out.size()));
+      }
+    }, args);
+    if (code != 0) return null;
+    try {
       return out.toString(StandardCharsets.UTF_8.name());
     } catch (Throwable t) {
-      Log.w(TAG, "runCmd: " + t);
       return null;
-    } finally {
-      if (p != null) p.destroy();
     }
   }
 
   private static int runCmdExit(String... args) {
-    Process p = null;
-    try {
-      ProcessBuilder pb = new ProcessBuilder(args);
-      pb.redirectErrorStream(true);
-      p = pb.start();
-      ByteArrayOutputStream out = new ByteArrayOutputStream();
-      try (InputStream in = p.getInputStream()) {
-        byte[] buf = new byte[1024];
-        int n;
-        while ((n = in.read(buf)) >= 0) {
-          if (out.size() < 2048) out.write(buf, 0, Math.min(n, 2048 - out.size()));
-        }
+    ByteArrayOutputStream out = new ByteArrayOutputStream();
+    int code = runProcess(6000, in -> {
+      byte[] buf = new byte[1024];
+      int n;
+      while ((n = in.read(buf)) >= 0) {
+        if (out.size() < 2048) out.write(buf, 0, Math.min(n, 2048 - out.size()));
       }
-      if (!p.waitFor(10, TimeUnit.SECONDS)) {
-        p.destroyForcibly();
-        Log.w(TAG, "runCmdExit timeout: " + (args.length > 2 ? args[2] : ""));
-        return -1;
-      }
-      int code = p.exitValue();
-      if (code != 0) {
+    }, args);
+    if (code > 0) {
+      try {
         Log.w(TAG, "runCmdExit(" + code + "): " + out.toString(StandardCharsets.UTF_8.name()).trim());
-      }
-      return code;
-    } catch (Throwable t) {
-      Log.w(TAG, "runCmdExit: " + t);
-      return -1;
-    } finally {
-      if (p != null) p.destroy();
+      } catch (Throwable ignored) { }
     }
+    return code;
+  }
+
+  private static boolean needsHexSsid(String s) {
+    for (int i = 0; i < s.length(); i++) {
+      char ch = s.charAt(i);
+      if (ch == '"' || ch == '\\' || ch < 0x20 || ch > 0x7e) return true;
+    }
+    return false;
+  }
+
+  private static String toHexUtf8(String s) {
+    byte[] bytes = s.getBytes(StandardCharsets.UTF_8);
+    char[] hex = "0123456789abcdef".toCharArray();
+    char[] out = new char[bytes.length * 2];
+    for (int i = 0; i < bytes.length; i++) {
+      int v = bytes[i] & 0xff;
+      out[i * 2] = hex[v >>> 4];
+      out[i * 2 + 1] = hex[v & 0x0f];
+    }
+    return new String(out);
   }
 
   private static String quote(String s) {
@@ -152,8 +227,17 @@ public class PrivilegedService extends IPrivilegedService.Stub {
               res.set(0);
               latch.countDown();
             } else if ("onFailure".equals(name)) {
+              int reason = (args != null && args.length > 0 && args[0] instanceof Integer r) ? r : -1;
+              Log.w(TAG, "WifiManager.connect failed: reason=" + reason);
               res.set(-1);
               latch.countDown();
+            } else if (method.getDeclaringClass() == Object.class) {
+              return switch (name) {
+                case "equals" -> proxy == (args != null && args.length > 0 ? args[0] : null);
+                case "hashCode" -> System.identityHashCode(proxy);
+                case "toString" -> "WifiActionListener@" + Integer.toHexString(System.identityHashCode(proxy));
+                default -> null;
+              };
             }
             return null;
           });
@@ -179,18 +263,37 @@ public class PrivilegedService extends IPrivilegedService.Stub {
     }
   }
 
+  private static Bundle attributionExtras(String pkg) {
+    Bundle extras = new Bundle();
+    try {
+      Object key = WifiManager.class.getField("EXTRA_PARAM_KEY_ATTRIBUTION_SOURCE").get(null);
+      if (key instanceof String k) {
+        AttributionSource src = new AttributionSource.Builder(Os.getuid())
+            .setPackageName(pkg)
+            .build();
+        extras.putParcelable(k, src);
+      }
+    } catch (Throwable t) {
+      Log.w(TAG, "attributionExtras: " + t);
+    }
+    return extras;
+  }
+
   private static List<WifiConfiguration> getConfigsFromIWifiManager(Object iwifi, String pkg) {
     if (iwifi == null) return null;
+    Bundle extras = attributionExtras(pkg);
     for (String name : new String[]{"getPrivilegedConfiguredNetworks", "getConfiguredNetworks"}) {
       for (Method m : iwifi.getClass().getMethods()) {
         if (!name.equals(m.getName())) continue;
         Class<?>[] pt = m.getParameterTypes();
         try {
           Object slice = null;
-          if (pt.length == 2 && pt[0] == String.class && pt[1] == String.class) {
+          if (pt.length == 3 && pt[0] == String.class && pt[1] == String.class && pt[2] == Bundle.class) {
+            slice = m.invoke(iwifi, pkg, null, extras);
+          } else if (pt.length == 3 && pt[0] == String.class && pt[1] == String.class && pt[2] == boolean.class) {
+            slice = m.invoke(iwifi, pkg, null, false);
+          } else if (pt.length == 2 && pt[0] == String.class && pt[1] == String.class) {
             slice = m.invoke(iwifi, pkg, null);
-          } else if (pt.length == 3 && pt[0] == String.class && pt[1] == String.class && pt[2] == Bundle.class) {
-            slice = m.invoke(iwifi, pkg, null, new Bundle());
           } else if (pt.length == 1 && pt[0] == String.class) {
             slice = m.invoke(iwifi, pkg);
           }
@@ -206,7 +309,7 @@ public class PrivilegedService extends IPrivilegedService.Stub {
     return null;
   }
 
-  @Override public boolean isWifiEnabled() {
+  private boolean wifiEnabled() {
     try {
       WifiManager wm = wifi();
       if (wm != null) return wm.isWifiEnabled();
@@ -217,8 +320,12 @@ public class PrivilegedService extends IPrivilegedService.Stub {
     return out != null && out.contains("Wifi is enabled");
   }
 
+  @Override public boolean isWifiEnabled() {
+    return isAllowedCaller() && wifiEnabled();
+  }
+
   @Override public boolean startWifiScan() {
-    if (!isWifiEnabled()) return false;
+    if (!isAllowedCaller() || !wifiEnabled()) return false;
     if (isShell()) {
       try {
         WifiManager wm = wifi();
@@ -230,31 +337,52 @@ public class PrivilegedService extends IPrivilegedService.Stub {
     return runCmdExit("/system/bin/cmd", "wifi", "start-scan") == 0;
   }
 
-  @Override public Bundle getWifiScanResults() {
-    Bundle b = new Bundle();
-    if (!isWifiEnabled()) return b;
+  @Override public String getWifiScanResults() {
+    if (!isAllowedCaller() || !wifiEnabled()) return "";
     if (isShell()) {
       try {
         WifiManager wm = wifi();
         if (wm != null) {
           List<ScanResult> res = wm.getScanResults();
           if (res != null && !res.isEmpty()) {
-            b.putParcelableArrayList("list", new ArrayList<>(res));
-            return b;
+            ArrayList<WifiScan.Ap> aps = new ArrayList<>(res.size());
+            for (ScanResult sr : res) {
+              if (sr == null || sr.BSSID == null || sr.frequency <= 0) continue;
+              String name = sr.SSID == null ? "" : sr.SSID;
+              if (name.isEmpty()) continue;
+              int sec = WifiScan.INSTANCE.secFromFlags(sr.capabilities == null ? "" : sr.capabilities);
+              int std = 0;
+              try { std = sr.getWifiStandard(); } catch (Throwable t) { }
+              aps.add(new WifiScan.Ap(name, sr.BSSID, sr.frequency, sr.level, sec, std));
+            }
+            return WifiScan.INSTANCE.formatScan(aps, WifiScan.MAX_APS);
           }
         }
       } catch (Throwable t) {
         Log.w(TAG, "getScanResults: " + t);
       }
     }
-    String out = runCmd("/system/bin/cmd", "wifi", "list-scan-results");
-    if (out != null && !out.isEmpty()) b.putString("cmd", out);
-    return b;
+    ArrayList<WifiScan.Ap> aps = new ArrayList<>();
+    int code = runProcess(5000, in -> {
+      BufferedReader br = new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8));
+      String line;
+      while ((line = br.readLine()) != null) {
+        WifiScan.Ap ap = WifiScan.INSTANCE.parseCmdScanLine(line);
+        if (ap != null) {
+          synchronized (aps) { aps.add(ap); }
+        }
+      }
+    }, "/system/bin/cmd", "wifi", "list-scan-results");
+    if (code != 0) return "";
+    synchronized (aps) {
+      return WifiScan.INSTANCE.formatScan(aps, WifiScan.MAX_APS);
+    }
   }
 
   @Override public String getConnectedWifi() {
-    if (!isWifiEnabled()) return "";
+    if (!isAllowedCaller()) return "";
     if (isShell()) {
+      if (!wifiEnabled()) return "";
       try {
         WifiManager wm = wifi();
         if (wm != null) {
@@ -302,16 +430,23 @@ public class PrivilegedService extends IPrivilegedService.Stub {
   private int connectConfigByCmd(WifiConfiguration cfg, String ssid, String bssid) {
     String psk = stripQuotes(cfg.preSharedKey);
     boolean hasPsk = !psk.isEmpty() && !"*".equals(psk) && !WifiScan.INSTANCE.isRawHexPsk(psk);
+    String rawWep = cfg.wepKeys != null && cfg.wepTxKeyIndex >= 0 && cfg.wepTxKeyIndex < cfg.wepKeys.length
+        ? cfg.wepKeys[cfg.wepTxKeyIndex]
+        : (cfg.wepKeys != null && cfg.wepKeys.length > 0 ? cfg.wepKeys[0] : null);
+    String wepKey = stripQuotes(rawWep);
+    boolean isWep = rawWep != null && !rawWep.isEmpty();
+    boolean hasWep = !wepKey.isEmpty() && !"*".equals(wepKey);
     boolean isSae = cfg.allowedKeyManagement != null && cfg.allowedKeyManagement.get(8);
     boolean isOwe = cfg.allowedKeyManagement != null && cfg.allowedKeyManagement.get(9);
-    boolean isOpen = cfg.allowedKeyManagement != null && cfg.allowedKeyManagement.get(0) && !hasPsk;
-    int sec = isSae ? 4 : isOwe ? 6 : isOpen ? 0 : 2;
+    boolean isOpen = cfg.allowedKeyManagement != null && cfg.allowedKeyManagement.get(0) && !hasPsk && !isWep;
+    int sec = isSae ? 4 : isOwe ? 6 : isWep ? 1 : isOpen ? 0 : 2;
+    if (sec == 1) return hasWep ? runConnectCmd(ssid, bssid, 1, wepKey) : -1;
     if ((sec == 2 || sec == 4) && !hasPsk) return -1;
     return runConnectCmd(ssid, bssid, sec, hasPsk ? psk : "");
   }
 
   @Override public int connectSavedWifi(String ssid, String bssid) {
-    if (ssid == null || ssid.isEmpty() || !isWifiEnabled()) return -1;
+    if (!isAllowedCaller() || ssid == null || ssid.isEmpty() || !wifiEnabled()) return -1;
     if (isShell()) {
       try {
         WifiManager wm = wifi();
@@ -323,21 +458,20 @@ public class PrivilegedService extends IPrivilegedService.Stub {
         Log.w(TAG, "connectSavedWifi(shell): " + t);
       }
     }
-    // Root (UID 0) or fallback path: query IWifiManager with "root", try enableNetwork/reconnect or saved credentials via cmd wifi.
+    // Root (UID 0) or fallback path: query IWifiManager, enableNetwork, or reconnect via cmd wifi.
     try {
       Object iwifi = getIWifiManager();
       String pkg = isShell() ? "com.android.shell" : "root";
       WifiConfiguration best = findSaved(getConfigsFromIWifiManager(iwifi, pkg), ssid, bssid);
       if (best != null) {
-        WifiManager wm = wifi();
-        if (wm != null && invokeConnect(wm, int.class, best.networkId) == 0) return 0;
+        if (isShell()) {
+          WifiManager wm = wifi();
+          if (wm != null && invokeConnect(wm, int.class, best.networkId) == 0) return 0;
+        }
         if (iwifi != null) {
           try {
             Method en = iwifi.getClass().getMethod("enableNetwork", int.class, boolean.class, String.class);
-            if (Boolean.TRUE.equals(en.invoke(iwifi, best.networkId, true, pkg))) {
-              try { iwifi.getClass().getMethod("reconnect", String.class).invoke(iwifi, pkg); } catch (Throwable ignored) { }
-              return 0;
-            }
+            if (Boolean.TRUE.equals(en.invoke(iwifi, best.networkId, true, pkg))) return 0;
           } catch (Throwable t) {
             Log.w(TAG, "iwifi.enableNetwork: " + t);
           }
@@ -352,13 +486,15 @@ public class PrivilegedService extends IPrivilegedService.Stub {
 
   private int runConnectCmd(String ssid, String bssid, int sec, String pass) {
     String kind = WifiScan.INSTANCE.cmdSecArg(sec);
+    boolean hexSsid = android.os.Build.VERSION.SDK_INT >= 33 && needsHexSsid(ssid);
     ArrayList<String> cmd = new ArrayList<>();
     cmd.add("/system/bin/cmd");
     cmd.add("wifi");
     cmd.add("connect-network");
-    cmd.add(ssid);
+    cmd.add(hexSsid ? toHexUtf8(ssid) : ssid);
     cmd.add(kind);
     if (sec != 0 && sec != 6) cmd.add(pass);
+    if (hexSsid) cmd.add("-x");
     if (bssid != null && WifiScan.INSTANCE.validBssid(bssid) && !WifiScan.INSTANCE.isSyntheticBssid(bssid)) {
       cmd.add("-b");
       cmd.add(bssid.toLowerCase(Locale.ROOT));
@@ -367,11 +503,12 @@ public class PrivilegedService extends IPrivilegedService.Stub {
   }
 
   @Override public int connectWifi(String ssid, String bssid, int sec, String pass) {
-    if (ssid == null || ssid.isEmpty() || !isWifiEnabled()) return -1;
+    if (!isAllowedCaller() || ssid == null || ssid.isEmpty() || !wifiEnabled()) return -1;
     String p = pass == null ? "" : pass;
     if (!WifiScan.INSTANCE.validSecret(sec, p)) return -1;
-    boolean rawHex = WifiScan.INSTANCE.isRawHexPsk(p);
-    if (isShell() || rawHex) {
+    boolean rawHexPsk = sec == 2 && WifiScan.INSTANCE.isRawHexPsk(p);
+    boolean rawHexWep = sec == 1 && WifiScan.INSTANCE.isRawWepHexKey(p);
+    if (isShell() || rawHexPsk) {
       try {
         WifiManager wm = wifi();
         if (wm != null) {
@@ -394,22 +531,22 @@ public class PrivilegedService extends IPrivilegedService.Stub {
             Log.w(TAG, "setSecurityParams: " + t);
           }
           if (sec == 2) {
-            cfg.preSharedKey = rawHex ? p : quote(p);
+            cfg.preSharedKey = rawHexPsk ? p : quote(p);
           } else if (sec == 4) {
             cfg.preSharedKey = quote(p);
           } else if (sec == 1) {
-            cfg.wepKeys[0] = rawHex ? p : quote(p);
+            cfg.wepKeys[0] = rawHexWep ? p : quote(p);
             cfg.wepTxKeyIndex = 0;
           }
           int r = invokeConnect(wm, WifiConfiguration.class, cfg);
           if (r == 0) return 0;
-          if (r == -1 && rawHex) return -1;
+          if (r == -1 && rawHexPsk) return -1;
         }
       } catch (Throwable t) {
         Log.w(TAG, "connectWifi: " + t);
       }
     }
-    if (rawHex) return -1;
+    if (rawHexPsk) return -1;
     return runConnectCmd(ssid, bssid, sec, p);
   }
 }

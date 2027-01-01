@@ -1,11 +1,11 @@
-// libwifi_hal_hw.z.so, the Wi-Fi chip as HarmonyOS' chip service sees it: one chip with "wlan0" that hears exactly one network, the one Android is connected to.
+// The Wi-Fi station follows Android on wlan0. A concurrent hotspot may use wlan1.
 #include "air.h"
 extern "C" void*_Znwm(size_t); extern "C" void _ZdlPv(void*);
 template<class T>struct Vec{ T*b,*e,*c; void set(const T*p,size_t n){ if(b)_ZdlPv(b); b=e=c=0; if(!n)return; b=(T*)_Znwm(n*sizeof(T)); memcpy((void*)b,p,n*sizeof(T)); e=c=b+n; } }; // std::vector as HarmonyOS' libc++ lays it out
 struct Result{ uint32_t flags; Vec<uint8_t> bssid; uint16_t caps; uint32_t freq; uint16_t interval; int qual,level; uint32_t age; uint64_t tsf; Vec<uint8_t> variable,ie,beacon; }; static_assert(sizeof(Result)==136);
 struct Signal{ int rssi,freq,tx,rx,noise,snr,load,delay; uint64_t txb,rxb; int fail,txp,rxp; uint16_t self; int c0,c1; Vec<uint8_t> ext; };
 typedef void(*Done)(void*); struct Hear{ void(*scan)(int); void(*rssi)(int,int,int); void(*msg)(uint32_t,const void*); };
-static pthread_mutex_t mu=PTHREAD_MUTEX_INITIALIZER; static pthread_cond_t cv=PTHREAD_COND_INITIALIZER; static bool leaving; static Done done; static Hear hear; static int chip,wlan; static void*wlans[1]={&wlan};
+static pthread_mutex_t mu=PTHREAD_MUTEX_INITIALIZER; static pthread_cond_t cv=PTHREAD_COND_INITIALIZER; static bool leaving,scan_busy; static Done done; static Hear hear; static int chip,wlan; static void*wlans[1]={&wlan};
 enum{ OK=0,NO=-3 };
 static int init(void**h){ pthread_mutex_lock(&mu); leaving=false; pthread_mutex_unlock(&mu); *h=&chip; return OK; }
 static int ready(){ return OK; }
@@ -16,15 +16,18 @@ static int chipset(void*,uint64_t*s){ *s=0x3; return OK; }
 static int ifaces(void*,int*n,void***l){ *n=1; *l=wlans; return OK; }
 static int ifname(void*,char*n,size_t l){ if(l<6)return -5; memcpy(n,"wlan0",6); return OK; }
 static int channels(void*,int band,Vec<uint32_t>&v){ uint32_t f[64]; int n=0; if(band&1)for(int i=2412;i<=2472;i+=5)f[n++]=i; if(band&2){ for(int i=5180;i<=5240;i+=20)f[n++]=i; for(int i=5745;i<=5825;i+=20)f[n++]=i; } if(band&4){ for(int i=5260;i<=5320;i+=20)f[n++]=i; for(int i=5500;i<=5720;i+=20)f[n++]=i; } if(band&~7&&n<30)for(int i=5955;i<=6415;i+=20)f[n++]=i; v.set(f,n); return OK; }
-static int create(void*,const char*n,int type){ return type==0&&!strcmp(n,"wlan0")?OK:NO; }
+static int create(void*,const char*n,int type){
+  if(!strcmp(n,"wlan1")&&!access("/dev/msh/hotspot_coex",R_OK))return OK;
+  return type==0&&!strcmp(n,"wlan0")?OK:NO;
+}
 static int drop(void*,const char*){ return OK; }
 static int restart(void*,void*){ return OK; }
 static uint32_t caps(const char*){ return 0x3; }
 static int country(void*,const char*){ return OK; }
-static int coex(bool&b){ b=false; return OK; }
-static void*heard(void*kind){ int k=(int)(long)kind; if(k==34){ if(wifi_cmd(WIFI_OP_SCAN,0,"","","",7000)<0)usleep(120000); } else usleep(120000); pthread_mutex_lock(&mu); auto f=hear.scan; pthread_mutex_unlock(&mu); if(f)f(k); return 0; }
+static int coex(bool&b){ b=!access("/dev/msh/hotspot_coex",R_OK); return OK; }
+static void*heard(void*kind){ int k=(int)(long)kind; if(k==34){ if(wifi_cmd(WIFI_OP_SCAN,0,"","","",7000)<0)usleep(120000); } else usleep(120000); pthread_mutex_lock(&mu); if(k==34)scan_busy=false; auto f=hear.scan; pthread_mutex_unlock(&mu); if(f)f(k); return 0; }
 static bool has_air(){ Air a[1]; return air_scan(a,1)>0; }
-static int look(long kind){ pthread_t t; if(pthread_create(&t,0,heard,(void*)kind))return -1; pthread_detach(t); return OK; } static int scan(void*,const void*){ return look(34); } static int watch(void*,const void*){ return has_air()?look(77):OK; } // nl80211's numbers: new results of a scan, of the scan that goes on by itself while the screen is off
+static int look(long kind){ if(kind==34){ pthread_mutex_lock(&mu); if(scan_busy){ pthread_mutex_unlock(&mu); return OK; } scan_busy=true; pthread_mutex_unlock(&mu); } pthread_t t; if(pthread_create(&t,0,heard,(void*)kind)){ if(kind==34){ pthread_mutex_lock(&mu); scan_busy=false; pthread_mutex_unlock(&mu); } return -1; } pthread_detach(t); return OK; } static int scan(void*,const void*){ return look(34); } static int watch(void*,const void*){ return has_air()?look(77):OK; } // nl80211's numbers: new results of a scan, of the scan that goes on by itself while the screen is off
 static int fine(void*){ return OK; }
 /// A network's beacon: its name, its kind of lock and which Wi-Fi generation it speaks, in the form of the 802.11 standard.
 static size_t beacon(const Air&a,uint8_t*o){ uint8_t*w=o; auto el=[&](uint8_t id,const uint8_t*p,size_t n){ *w++=id; *w++=(uint8_t)n; memcpy(w,p,n); w+=n; }; auto zero=[&](uint8_t id,size_t n,int ext=-1){ uint8_t z[64]={}; if(ext>=0)z[0]=(uint8_t)ext; el(id,z,n); };

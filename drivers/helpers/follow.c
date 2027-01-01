@@ -29,7 +29,35 @@ static void*light(void*x){ const char*p="/dev/msh/brightness"; int in=inotify_in
 static void*turning(void*x){ int f=open("/dev/msh/orientationlock",O_RDWR|O_CLOEXEC); if(f<0)return 0; void*l=lib("libdm.z.so"); if(!l)return 0;
   void*(*get)(void)=(void*(*)(void))dlsym(l,"_ZN4OHOS5Rosen13ScreenManager11GetInstanceEv"); int(*is)(void*,_Bool*)=(int(*)(void*,_Bool*))dlsym(l,"_ZN4OHOS5Rosen13ScreenManager22IsScreenRotationLockedERb"); if(!get||!is){ printf("msh_follow: no way to ask for the turning\n"); return 0; }
   for(void*me=get();;usleep(500000)){ _Bool shut=1; if(is(me,&shut))continue; char now=shut?'1':'0',had=0; if(pread(f,&had,1,0)==1&&had==now)continue; /* the app empties it when it starts anew */ if(pwrite(f,&now,1,0)==1)printf("msh_follow: turning is %s\n",shut?"locked":"free"); } }
-int main(void){ pthread_t t;  char seen[40]="",now[40],b[8]; int quiet=0,slot=-1,tries=0,asked=0; freopen("/dev/kmsg","w",stdout); setvbuf(stdout,0,_IOLBF,0); pthread_create(&t,0,light,0); pthread_create(&t,0,turning,0);
+// Only act on edges originating from Android. An acknowledgement of the guest's
+// own request can arrive while HarmonyOS still reports its previous state.
+static void*hotspot(void*x){
+  char last[40]="",b[40];
+  int(*active)(void)=NULL,(*enable)(void)=NULL,(*disable)(void)=NULL;
+  sleep(9);
+  for(;;usleep(450000)){
+    if(!value("/dev/msh/hotspot","on",b,sizeof b)){last[0]=0; continue;}
+    if(!strcmp(last,b))continue;
+    strcpy(last,b);
+    if(strncmp(b,"0 host ",7)&&strncmp(b,"1 host ",7))continue;
+    if(!active){
+      void*l=lib("libwifi_sdk.z.so"); if(!l)return NULL;
+      active=dlsym(l,"IsHotspotActive");enable=dlsym(l,"EnableHotspot");disable=dlsym(l,"DisableHotspot");
+      if(!active||!enable||!disable)return NULL;
+    }
+    int on=b[0]=='1',state=active();
+    if(state==on)continue;
+    // After a rollback the service may still be stopping. Check the same
+    // Android snapshot again before starting it, and never override a new one.
+    if(on){
+      usleep(400000);
+      if(!value("/dev/msh/hotspot","on",b,sizeof b)||strcmp(last,b)||active()==1)continue;
+    }
+    int err=on?enable():disable();
+    printf("msh_follow: hotspot %d from %d result %d\n",on,state,err);
+  }
+}
+int main(void){ pthread_t t;  char seen[40]="",now[40],b[8]; int quiet=0,slot=-1,tries=0,asked=0; freopen("/dev/kmsg","w",stdout); setvbuf(stdout,0,_IOLBF,0); pthread_create(&t,0,light,0); pthread_create(&t,0,turning,0); pthread_create(&t,0,hotspot,0);
   for(int t=0;;t++,sleep(2)){ if(t>12){ /* at the start HarmonyOS joins by itself what the app has written into its list */ if(!value("/dev/msh/wifi","ssid",now,40))now[0]=0; if(strcmp(now,seen)){ strcpy(seen,now); quiet=tries=0; } else if(now[0]&&tries<3){ if(linked())tries=3; else if(++quiet>=4){ quiet=0; tries=join(now)?tries+1:3; } } }
     int k=value("/dev/msh/sim1","data",b,8)&&*b=='1'; if(k!=slot&&value("/dev/msh/sim","data",b,8)&&(!data(k)||++asked==15)){ slot=k; asked=0; } // the telephony service comes up later than this; a version without a place for cards never answers
   } }

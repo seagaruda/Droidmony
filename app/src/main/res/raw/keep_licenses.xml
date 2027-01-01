@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- LicensesPage.kt resolves @license_* and @licenses_* from assets/licenses/list.txt via Resources.getIdentifier(). -->
+<resources xmlns:tools="http://schemas.android.com/tools"
+    tools:keep="@string/license_*,@string/licenses_*" />

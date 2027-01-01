@@ -24,7 +24,7 @@ class Recovery {
   void taken() { File f = misc(); try (RandomAccessFile r = new RandomAccessFile(f, "rw")) { r.write(new byte[65536]); r.getFD().sync(); } catch (IOException e) { } }
 
   /** Everything the user and the apps have made: first out of the way in one step, so that a reset is never half done; then deleted. The security chip's secrets belong to the device and stay. */
-  void wipe() throws IOException { File d = new File(root, "data"), old = new File(root, ".wipe"); if (old.exists()) { Main.wipe(old); old.delete(); } if (d.exists() && !d.renameTo(old)) throw new IOException("data"); d.mkdirs(); new File(root, ".fake/proc/dsmm/developer").delete(); rest(); }
+  void wipe() throws IOException { File d = new File(root, "data"), old = new File(root, ".wipe"); if (old.exists()) { Main.wipe(old); old.delete(); } if (d.exists() && !d.renameTo(old)) throw new IOException("data"); d.mkdirs(); new File(root, ".fake/proc/dsmm/developer").delete(); if (m.id != null) Store.forget(m.id); rest(); }
   /** What an interrupted reset has left. */
   void rest() { File old = new File(root, ".wipe"); if (old.exists()) { Main.wipe(old); old.delete(); } }
 

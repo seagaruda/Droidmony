@@ -27,7 +27,7 @@ object Inside {
     /** The parts of the app, from GitHub if they are not here yet. Not on the main thread. */
     private fun parts(c: Context, t: Tools): ByteArray = kept(c, t) ?: run { val u = java.net.URL(t.url).openConnection() as java.net.HttpURLConnection
         try { u.connectTimeout = 10000; u.readTimeout = 15000; u.setRequestProperty("User-Agent", "Droidmony"); if (u.responseCode != 200) throw IOException("GitHub: ${u.responseCode}")
-            val b = u.inputStream.use { it.readNBytes(t.size.toInt() + 1) }; if (!t.good(b)) throw IOException("Droidmony Tools: SHA-256"); val n = File(c.filesDir, "tools.zip.new"); n.writeBytes(b); if (!n.renameTo(kept(c))) throw IOException("$n"); b } finally { u.disconnect() } }
+            val b = u.inputStream.use { Store.readBytes(it, t.size.toInt() + 1) }; if (!t.good(b)) throw IOException("Droidmony Tools: SHA-256"); val n = File(c.filesDir, "tools.zip.new"); n.writeBytes(b); if (!n.renameTo(kept(c))) throw IOException("$n"); b } finally { u.disconnect() } }
     fun install(c: Context, id: String, say: Say): Job { val t = about(c)!!; return Installer.tools(c, id, say) { Tools.hap(parts(c, t), Installer.version(c), code(c)).inputStream() } }
     private fun code(c: Context) = c.packageManager.getPackageInfo(c.packageName, 0).longVersionCode
     /** From Installer, once HarmonyOS has taken it. */

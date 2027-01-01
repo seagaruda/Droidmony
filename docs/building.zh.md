@@ -4,7 +4,7 @@
 
 可以在Mac和Ubuntu 24.04上构建。GitHub也使用Ubuntu 24.04构建每次修改，所需的软件包写在`.github/actions/parts/action.yml`中。
 
-**所需工具：** clang、LLVM的链接器（Rust的`rust-lld`或NDK的`ld.lld`）、`glslangValidator`、Python 3、JDK 21、Android SDK（平台37）和NDK、Docker。构建Mesa还需要meson、ninja、bison 3（macOS自带的版本太旧）、flex，以及安装了mako和pyyaml的Python 3.10或更高版本。如果路径不同，请写入`local.env`（不纳入git），具体见`tools/env.sh`开头。
+**所需工具：** clang、LLVM的链接器（Rust的`rust-lld`或NDK的`ld.lld`）、`glslangValidator`、`xz`、Python 3、JDK 21、Android SDK（平台37）和NDK、Docker。构建Mesa还需要meson、ninja、bison 3（macOS自带的版本太旧）、flex，以及安装了mako和pyyaml的Python 3.10或更高版本。如果路径不同，请写入`local.env`（不纳入git），具体见`tools/env.sh`开头。
 
 首次构建时，依次执行：
 

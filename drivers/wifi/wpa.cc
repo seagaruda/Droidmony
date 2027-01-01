@@ -134,5 +134,4 @@ PUB int wpa_main(int argc,char**argv){ const char*path="/data/service/el1/public
   pthread_t t; pthread_create(&t,0,follow,0); LOG("the pretended Wi-Fi login is ready"); static char in[4096],out[16384];
   while(!stop){ sockaddr_un f; socklen_t l=sizeof f; ssize_t n=recvfrom(sock,in,sizeof in-1,0,(sockaddr*)&f,&l); if(n<0)continue; in[n]=0; int k=answer(in,out,sizeof out); if(k<0)k=0; if(k>(int)sizeof out)k=sizeof out; sendto(sock,out,k,0,(sockaddr*)&f,l); }
   wake_follow(); pthread_join(t,0); lost(3,true); close(sock); sock=-1; if(wake_fd>=0){ close(wake_fd); wake_fd=-1; } return 0; }
-// the same library is also the hotspot's place: there is none
-PUB int ap_main(int,char**){ return -1; } PUB void*getHostapd(){ return 0; }
+#include "ap.h"

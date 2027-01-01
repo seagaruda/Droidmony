@@ -10,7 +10,7 @@ import java.security.MessageDigest
 import java.util.zip.Inflater
 
 /** An update package as HUAWEI's server offers it. */
-class Offer(val id: String, val name: String, val version: String, val kind: String, val model: String, val url: String, val size: Long, private val takes: Pair<Long, Long>? = null) {
+class Offer(val id: String, val name: String, val version: String, val kind: String, val model: String, val url: String, val size: Long, private val takes: Pair<Long, Long>? = null, val primary: Boolean = true) {
     val room get() = takes ?: Firmware.room(kind)
 }
 
@@ -88,11 +88,26 @@ class Pack(val model: String, val code: String, val at: Long, val packed: Long, 
 object Firmware {
     private const val HOST = "https://update.dbankcdn.com/download/data/pub_13/HWHOTA_hota_900_9"
     val offers = listOf(
-        Offer("pura70-7.0.0.130", "Pura 70 Pro+", "7.0.0.130 SP6", "phone", "HBN-AL00;HBN-AL10;HBN-AL80", "$HOST/58/v3/i9vidU6KR1WWqSBqAhrgtw/full/update_full_base.zip", 7117321302),
+        Offer("pura80-7.0.0.111", "Pura 80 Ultra", "7.0.0.111 SP22", "phone", "LMU-AL10", "$HOST/c7/v3/CLpHnGPFQzaHnfFwwd-n7g/full/update_full_base.zip", 13576847979, 17_000_000_000L to 11_000_000_000L),
         Offer("matex7-7.0.0.130", "Mate X7", "7.0.0.130 SP6", "phone", "DEL-AL10", "$HOST/45/v3/np2msPOIRNaYir9iaWJM6A/full/update_full_base.zip", 15612782605, 19_500_000_000L to 17_000_000_000L),
         Offer("matebook-7.0.0.105", "MateBook Pro", "7.0.0.105 SP10", "pc", "HAD-W24", "$HOST/b3/v3/1T3Rl5lJSrmu4ysms3HOZw/full/update_full_base.zip", 11960779168),
         Offer("matepadair-7.0.0.130", "MatePad Air", "7.0.0.130 SP12", "tablet", "WKI-W10;WKI-W10G", "$HOST/22/v3/rhUs9CwYR0GsTP1D4ryFIg/full/update_full_base.zip", 9829385556),
+        Offer("pura70-7.0.0.130", "Pura 70 Pro+", "7.0.0.130 SP6", "phone", "HBN-AL00;HBN-AL10;HBN-AL80", "$HOST/58/v3/i9vidU6KR1WWqSBqAhrgtw/full/update_full_base.zip", 7117321302, primary = false),
     )
+    /** Kirin-only NPU/ISP/Maleoon blobs and Anco Android container overlays skipped during Image.unpack; `!` keeps subpaths needed on CPU (XMAGE colour styles). Must stay <= 390 UTF-8 bytes for native/image.cc. */
+    val UNPACK_SKIP = listOf(
+        "/sys_prod/variant/region_comm/china/ai_model/llm",
+        "/sys_prod/variant/region_comm/china/ai_model/aigc",
+        "/chip_prod/etc/camera/cnnmodel",
+        "!/chip_prod/etc/camera/cnnmodel/xtcode",
+        "/vendor/etc/camera/cnnmodel",
+        "/chip_prod/etc/smartisp",
+        "/vendor/etc/smartisp",
+        "/vendor/etc/models",
+        "/chip_prod/etc/graphic/super_cache",
+        "/chip_prod/anco_spec",
+        "/vendor/anco_spec",
+    ).joinToString("\n")
     const val MIN_PACKAGE_BYTES = 512L shl 20
     private const val CHECKPOINT_BYTES = 8L shl 20
 
@@ -201,16 +216,16 @@ object Firmware {
         val pack = try {
             sink.openRead().use { look(it) }
         } catch (e: IOException) {
-            metaFile.delete()
-            sink.abort()
+            try { sink.abort() } finally { metaFile.delete() }
             throw e
         }
         sink.commit()
         metaFile.delete()
         return pack
     }
-    /** Room it takes while it is made, and afterwards: measured with the Pura and the MateBook; for the tablet, and for the Mate X7 in its line above, the sum of the files and some to spare. */
+    /** Room it takes while it is made, and afterwards: measured with the Pura and the MateBook; for the tablet, and for the Pura 80 Ultra and Mate X7 in their lines above, the sum of the files and some to spare. */
     fun room(kind: String): Pair<Long, Long> = when (kind) { "pc" -> 21_500_000_000 to 12_500_000_000; "tablet" -> 16_000_000_000 to 14_000_000_000; else -> 13_000_000_000 to 11_500_000_000 }
+    fun room(offer: Offer?, kind: String = "phone"): Pair<Long, Long> = offer?.room ?: room(kind)
 
     private fun InputStream.full(n: Int): ByteArray { val b = ByteArray(n); var k = 0; while (k < n) { val r = read(b, k, n - k); if (r < 0) throw EOFException("the package is cut off"); k += r }; return b }
     private fun le(b: ByteArray) = ByteBuffer.wrap(b).order(ByteOrder.LITTLE_ENDIAN)
@@ -263,6 +278,22 @@ object Firmware {
     private fun link(f: File, to: String) { place(f); java.nio.file.Files.createSymbolicLink(f.toPath(), java.nio.file.Paths.get(to)) }
 
     // ---- Droidmony's own files, which come as an archive (tools/pack.sh) ----
+    /** Opens a packed tar stream (msh.bin): supports XZ, gzip, or an uncompressed tar stream. */
+    fun openArchive(raw: InputStream): InputStream {
+        val buf = BufferedInputStream(raw, 1 shl 16)
+        buf.mark(6)
+        val head = ByteArray(6)
+        var n = 0
+        while (n < head.size) { val k = buf.read(head, n, head.size - n); if (k < 0) break; n += k }
+        buf.reset()
+        return try {
+            when {
+                n >= 6 && head[0] == 0xfd.toByte() && head[1] == 0x37.toByte() && head[2] == 0x7a.toByte() && head[3] == 0x58.toByte() && head[4] == 0x5a.toByte() && head[5] == 0x00.toByte() -> org.tukaani.xz.XZInputStream(buf)
+                n >= 2 && head[0] == 0x1f.toByte() && head[1] == 0x8b.toByte() -> java.util.zip.GZIPInputStream(buf, 1 shl 16)
+                else -> buf
+            }
+        } catch (e: Throwable) { try { buf.close() } catch (_: IOException) {}; throw e }
+    }
     /** Goes through a tar archive (ustar): name, kind, mode, link and content of each entry. */
     private class Entry(val name: String, val kind: Char, val run: Boolean, val link: String, val size: Long)
     private fun walk(i: InputStream, each: (Entry, InputStream) -> Unit) { while (true) { val h = try { i.full(512) } catch (e: EOFException) { return }; if (h[0].toInt() == 0) return; fun s(o: Int, n: Int) = String(h, o, n).substringBefore('\u0000')
@@ -274,8 +305,19 @@ object Firmware {
     /** Lays what the archive has below `top` over a folder. Each file is finished before it takes the place of the old one, which a running program may still use. `where`: other places for some of them, or none. */
     fun lay(i: InputStream, top: String, root: File, where: (String) -> File? = { below(root, it) }) = walk(i) { e, body -> val f = if (e.name.startsWith("$top/") && e.name.length > top.length + 1) where(e.name.substring(top.length + 1).trimEnd('/')) else null
         if (f != null) when (e.kind) { '5' -> f.mkdirs(); '2' -> link(f, e.link); '0', '\u0000' -> put(f, e.run) { body.copyTo(it) } } }
-    private fun put(f: File, run: Boolean, from: (OutputStream) -> Unit) { val n = File(f.path + ".msh-new"); try { n.outputStream().use(from); if (run) n.setExecutable(true, false); java.nio.file.Files.move(n.toPath(), f.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING, java.nio.file.StandardCopyOption.ATOMIC_MOVE) } finally { n.delete() } }
+    private fun put(f: File, run: Boolean, from: (OutputStream) -> Unit) { val n = File(f.path + ".msh-new"); try { n.outputStream().use { out -> from(out); out.fd.sync() }; if (run) n.setExecutable(true, false); java.nio.file.Files.move(n.toPath(), f.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING, java.nio.file.StandardCopyOption.ATOMIC_MOVE) } finally { n.delete() } }
     private fun there(f: File) = f.isFile || java.nio.file.Files.isSymbolicLink(f.toPath())
+
+    private fun laid(list: File): Set<String> {
+        if (!list.isFile) return emptySet()
+        val was = list.readLines().filter { it.isNotEmpty() }.toSet()
+        // Check the old list before moving or hashing anything. A hard reset can leave
+        // an otherwise correctly sized file full of NUL bytes.
+        if (was.any { p -> p.any { it < ' ' || it == '\uFFFD' } ||
+                p.split('/').any { it.isEmpty() || it == "." || it == ".." } })
+            throw IOException("Damaged container file list (laid)")
+        return was
+    }
 
     /**
      * Puts Droidmony's files into a container, and changes those of the firmware that need it: when it is made (`first`) and again whenever the app brings others. `laid` lists them. What they cover, and what is changed, is put aside in `original` before,
@@ -283,7 +325,7 @@ object Firmware {
      * Folders that are links to another container's are left to that one.
      */
     fun overlay(dir: File, kind: String, edited: File?, first: Boolean, ear: Upgrade.Ear = Upgrade.Ear { _, _, _ -> }, mine: () -> InputStream) {
-        val root = File(dir, "root"); val list = File(dir, "laid"); val aside = File(dir, "original"); val tops = listOf("root", if (kind == "pc") "pc" else "phone") /* a tablet gets the phone's */; val was = if (list.isFile) list.readLines().filter { it.isNotEmpty() }.toSet() else emptySet(); val sure = first || list.isFile // else it is not known which files are the firmware's
+        val root = File(dir, "root"); val list = File(dir, "laid"); val aside = File(dir, "original"); val tops = listOf("root", if (kind == "pc") "pc" else "phone") /* a tablet gets the phone's */; val was = laid(list); val sure = first || list.isFile // else it is not known which files are the firmware's
         fun way(p: String): File? { val w = p.split('/'); var f = root; for (x in w.dropLast(1)) { f = File(f, x); if (java.nio.file.Files.isSymbolicLink(f.toPath())) return null }; val e = edited?.let { File(it, p) }; return if (e != null && e.isFile) e else below(root, p) }
         fun away(p: String, copy: Boolean) { val o = File(aside, p); val f = way(p) ?: return; if (there(o) || !there(f)) return; o.parentFile.mkdirs(); if (copy || !f.path.startsWith(root.path + "/")) put(o, f.canExecute()) { x -> f.inputStream().use { it.copyTo(x) } } else java.nio.file.Files.move(f.toPath(), o.toPath()) }
         fun save(l: Set<String>) { put(list, false) { o -> o.write(l.sorted().joinToString("") { "$it\n" }.toByteArray()) } }
@@ -350,7 +392,7 @@ object Firmware {
     /** The sums of what Droidmony has laid into a container or changed in it, by path. Where the user has a version of their own, Droidmony's is meant (`edited`); what belongs to another container is left out. */
     fun sums(dir: File, edited: File?): Map<String, String> { val root = File(dir, "root"); val r = java.util.TreeMap<String, String>()
         fun sum(f: File): String? { val m = MessageDigest.getInstance("SHA-256"); if (java.nio.file.Files.isSymbolicLink(f.toPath())) m.update(java.nio.file.Files.readSymbolicLink(f.toPath()).toString().toByteArray()) else if (f.isFile) f.inputStream().use { i -> val b = ByteArray(1 shl 16); while (true) { val k = i.read(b); if (k < 0) break; m.update(b, 0, k) } } else return null; return m.digest().joinToString("") { "%02x".format(it) } }
-        for (p in File(dir, "laid").readLines().filter { it.isNotEmpty() } + altered) { var f = root; if (p.split('/').dropLast(1).any { x -> f = File(f, x); java.nio.file.Files.isSymbolicLink(f.toPath()) }) continue; sum(edited?.let { File(it, p) }?.takeIf { it.isFile } ?: File(root, p))?.let { r[p] = it } }
+        for (p in laid(File(dir, "laid")) + altered) { var f = root; if (p.split('/').dropLast(1).any { x -> f = File(f, x); java.nio.file.Files.isSymbolicLink(f.toPath()) }) continue; sum(edited?.let { File(it, p) }?.takeIf { it.isFile } ?: File(root, p))?.let { r[p] = it } }
         File(dir, "recovery").walk().filter { it.isFile && it.name.startsWith("libmsh") }.forEach { f -> sum(f)?.let { r["recovery/" + f.relativeTo(File(dir, "recovery")).path] = it } }; return r }
     /** The firmware's files that overlay() changes. */
     private val altered = listOf("system/lib/ld-musl-aarch64.so.1", "vendor/etc/audio/audio_policy_config.xml", "system/etc/init/resource_schedule_service.cfg")
@@ -430,13 +472,33 @@ object Firmware {
     @Suppress("UNCHECKED_CAST") fun drivers(list: String, file: (String) -> File): String? = try { val d = Json.parse(list) as Map<String, Any?>; fun of(x: Map<String, Any?>) = x["services"] as? List<Any?> ?: emptyList()
         Json.write(mapOf("services" to of(d) + (d["import"] as? List<String> ?: emptyList()).flatMap { p -> file(p).takeIf { ".." !in p && it.isFile }?.let { of(Json.parse(it.readText()) as Map<String, Any?>) } ?: emptyList() })) } catch (e: IllegalArgumentException) { null }
 
+    // Only a firmware that supplies a hostapd driver may expose the hotspot.
+    // Its number can belong to a completely different service on another model.
+    private const val AP_HOST = "hostapd_host"
+    private fun apPath(service: Map<*, *>?): List<*>? {
+        val path = service?.get("path") as? List<*> ?: return null
+        if (path.size < 5 || path[0] != "/vendor/bin/hdf_devhost" || path[1] != "-i" ||
+            (path[2] as? String)?.toUIntOrNull() == null || path[3] != "-n" || path[4] != AP_HOST) return null
+        return path.take(5)
+    }
+
+    fun hasHotspotHost(root: File): Boolean = try {
+        val init = Json.parse(File(root, "vendor/etc/init.msh.cfg").readText()) as? Map<*, *>
+        (init?.get("services") as? List<*>)?.any { it is Map<*, *> && it["name"] == AP_HOST && apPath(it) != null } == true
+    } catch (_: IOException) { false } catch (_: IllegalArgumentException) { false }
+
     /**
      * The driver hosts have other numbers in every firmware. One the firmware does not have is left out: its number is another host's there, and it would pass for that one.
      * Only program, number and name are taken over; behind them there can be a priority, which an app's process must not set. `usb`: the firmware's USB host is needed too.
      */
     @Suppress("UNCHECKED_CAST") fun hosts(theirs: String, ours: String, usb: Boolean = true): String { val fw = ((Json.parse(theirs) as Map<String, Any?>)["services"] as List<Map<String, Any?>>).associateBy { it["name"] as String }; if (fw.isEmpty()) return ours; val d = LinkedHashMap(Json.parse(ours) as Map<String, Any?>); val was = d["services"] as List<Map<String, Any?>>
         val now = was.mapNotNull { s -> if (!(s["path"] as List<String>)[0].endsWith("/hdf_devhost")) s else fw[s["name"]]?.let { f -> LinkedHashMap(s).also { it["path"] = (f["path"] as List<String>).take(5) } } } + listOfNotNull(if (usb) fw["usb_host"] else null)
-        if (now == was) return ours; d["services"] = now; return Json.write(d) }
+        val ap = apPath(fw[AP_HOST])?.let { path ->
+            was.firstOrNull { it["name"] == "wifi_host" }?.plus(mapOf("name" to AP_HOST, "path" to path, "ondemand" to true))
+        }
+        if (now == was && ap == null) return ours
+        d["services"] = if (ap == null || now.any { it["name"] == AP_HOST }) now else now + listOf(ap)
+        return Json.write(d) }
 
     /**
      * Droidmony 0.1 and 0.2 changed one instruction in the computer's keyboard app, which should show a keyboard on the screen. HarmonyOS then refused the app for its signature and did not install it.

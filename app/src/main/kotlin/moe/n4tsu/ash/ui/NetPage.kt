@@ -27,6 +27,11 @@ private class Result(val name: String, val value: String?, val ok: Boolean)
         Group(t(R.string.connection_net), note) { choice(R.drawable.ic_lan, t(R.string.show_as), (if (d.lies) Link.modes - "mobile" else Link.modes).map { it to if (it == "auto") l.t(R.string.auto) else modeName(it) }, d.conf[Settings.NET]) { l.set(d.id, Settings.NET, it) }
             edit(R.drawable.ic_wifi, t(R.string.wi_fi_name), d.conf[Settings.WIFI], l.t(R.string.as_androids), check = { if (Link.fits(it, true)) null else l.t(R.string.n_32_bytes_at_most) }) { l.set(d.id, Settings.WIFI, it) } }
         Text(t(R.string.a_new_wi_fi_name), Modifier.padding(horizontal = 8.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (android.os.Build.VERSION.SDK_INT >= Hotspot.MIN_SDK) Group {
+            switch(R.drawable.ic_wifi, t(R.string.sync_hotspot), t(R.string.sync_hotspot_note), d.conf.on(Settings.HOTSPOT)) {
+                l.set(d.id, Settings.HOTSPOT, if (it) "1" else "0")
+            }
+        }
         if (!d.lies) for (k in 0..1) Group("SIM ${k + 1}") {
             edit(R.drawable.ic_sell, t(R.string.network_name), d.conf["sim.$k.name"], l.t(R.string.as_androids), check = { if (Link.fits(it, false)) null else l.t(R.string.too_long) }) { l.set(d.id, "sim.$k.name", it) }
             choice(R.drawable.ic_network_check, t(R.string.kind), listOf("" to l.t(R.string.auto)) + Link.kinds.map { it.first to it.second.substringBefore(" (") }, d.conf["sim.$k.type"]) { l.set(d.id, "sim.$k.type", it) }

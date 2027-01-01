@@ -530,6 +530,9 @@
     <string name="wide">広く</string>
     <string name="widest">最も広く</string>
     <string name="full_screen">フルスクリーン</string>
+    <string name="display_size">文字とアイコンの大きさ</string>
+    <string name="small">小さめ</string>
+    <string name="large">大きめ</string>
     <string name="also_beside_the_camera">カメラ穴の部分も使います</string>
     <string name="camera_cutout">カメラ穴</string>
     <string name="cutout_auto">端末標準</string>
@@ -542,6 +545,10 @@
     <string name="as_the_model">機種の標準</string>
     <string name="bright_parts_of_photos_and">写真・動画の明るい部分を本来の輝きで表示（試験中）</string>
     <string name="keep_the_screen_on">画面を消灯しない</string>
+    <string name="web_pages">Webページ</string>
+    <string name="web_pages_note">HarmonyOSでWebページが黒いまま、または表示が乱れる場合に試してください。次回の起動から反映されます。</string>
+    <string name="draw_with">描画方法</string>
+    <string name="as_harmonyos_has_it">自動</string>
     <string name="devices">カメラ・マイク・音量</string>
     <string name="camera">カメラ</string>
     <string name="colours">色味</string>
@@ -558,6 +565,8 @@
     <string name="deeper">詳細</string>
     <string name="parameters">システムパラメーター</string>
     <string name="the_original_of_a_changed">変更したファイルの原本は残ります</string>
+    <string name="mali_compatibility_mode">Mali互換モード</string>
+    <string name="mali_compatibility_mode_note">HarmonyOSが起動しない、または画面が止まる場合だけオンにしてください。次回の起動から反映されます。</string>
     <string name="developer_mode">開発者モード</string>
     <string name="from_the_next_start">次回の起動から</string>
     <string name="huaweis_own_recovery_restart_factory">HUAWEI純正のリカバリーが開きます。再起動や初期化はそこで行います。</string>
@@ -671,6 +680,8 @@
         <item quantity="other">あと%1$s秒で始まります</item>
     </plurals>
     <string name="harmonyos_could_not_be_started">HarmonyOSを起動できませんでした</string>
+    <string name="harmonyos_was_ended_twice">HarmonyOSが続けて2回終了しました</string>
+    <string name="android_has_probably_ended_it">プロセス数が多いため、AndroidがHarmonyOSを終了させた可能性があります。そのため、再起動を中止しました。Droidmonyの設定で「プロセス数の制限」を解除してから、もう一度試してください。</string>
     <string name="the_gpu_cannot_be_used">GPUドライバがスマホのGPUに対応していないため、HarmonyOSの画面を表示できません。新しいDroidmonyで対応することがあります。</string>
     <string name="the_gpu_driver_does_not">Droidmonyに入っているGPUドライバは、%1$sのGPUに対応していません。</string>
     <string name="a_needed_program_keeps_ending">起動に必要なHarmonyOSのプログラムが異常終了したため、起動を中止しました。アプリとデータはそのまま残っています。\n\n毎回同じ結果になる場合は、コンテナの「ログ」ですべてのログを保存し、GitHubで報告してください。</string>
@@ -712,6 +723,7 @@
     <string name="no_permissions_requested">特別な権限は要求されていません</string>
     <string name="grant_acl_permissions">宣言されたACL権限を付与</string>
     <string name="grant_acl_permissions_note">オフにすると、Droidmonyで署名するとき通常権限のみ付与します。</string>
+    <string name="signed_by_droidmony_it_is_another">Droidmonyが署名したHAPは、HarmonyOSでは別のアプリとして扱われます。元の署名のままインストール済みのアプリは更新できません。</string>
     <string name="too_many_entries_in_app">.appアーカイブ内のパッケージが多すぎます</string>
     <string name="send_from_browser">パソコンから送る（LAN）</string>
     <string name="send_from_browser_note">同じWi-Fiまたはテザリング上のブラウザから .hap / .hsp / .app をアップロード</string>

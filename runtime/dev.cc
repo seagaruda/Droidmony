@@ -20,7 +20,8 @@ static bool qos_ioctl(u32 cmd,u64 arg,i64&r){ if(((cmd>>8)&255)!=0xcc||!arena_ha
   if(d[1]==3){ if(!q)r=-3; else d[3]=q-1; return true; } int to; if(d[1]==1){ static const i8 nice[7]={10,5,0,-3,-6,-8,0}; if((u32)d[2]>6){ r=-EINVAL; return true; } if(q==d[2]+1)return true; if(!q){ i64 k=sc(141,0,tid); if(k<0){ r=-3; return true; } w=(i8)(20-k); } q=(u8)(d[2]+1); to=nice[d[2]]; } else if(d[1]==2){ if(!q)return true; q=0; to=w; } else { r=-EINVAL; return true; }
   sc(140,0,tid,(u64)(i64)to); return true; }
 static i64 mixer_open(int ce);
-i64 dev_open(const char*g,int fl){ if(pre(g,"/proc/")&&is_qos(g))return arena_have()?sc(N_openat,-100,(u64)"/dev/null",02|(fl&02000000)):-ENOENT; if(pre(g,"/proc/")){ i64 r=cmdline(g); if(r!=-ENOENT)return r; } int ce=(fl&02000000)?1:0; if(pre(g,"/proc/")){ i64 r=attr(g,fl); return r; } if(pre(g,"/sys/fs/selinux/"))return arena_have()?selinux(g+16):-ENOENT; if(eq(g,"/dev/ashmem"))return sc(N_memfd,(u64)"ashmem",ce|2); if(eq(g,"/dev/binder"))return binder_open(0,fl); if(eq(g,"/dev/hwbinder"))return binder_open(1,fl); if(eq(g,"/dev/vndbinder"))return binder_open(2,fl);
+i64 net_file(const char*g,int fl);
+i64 dev_open(const char*g,int fl){ if(pre(g,"/proc/")&&is_qos(g))return arena_have()?sc(N_openat,-100,(u64)"/dev/null",02|(fl&02000000)):-ENOENT; if(pre(g,"/proc/")){ i64 r=cmdline(g); if(r!=-ENOENT)return r; } int ce=(fl&02000000)?1:0; if(pre(g,"/proc/")){ i64 r=net_file(g,fl); if(r!=-ENOENT)return r; r=attr(g,fl); return r; } if(pre(g,"/sys/fs/selinux/"))return arena_have()?selinux(g+16):-ENOENT; if(eq(g,"/dev/ashmem"))return sc(N_memfd,(u64)"ashmem",ce|2); if(eq(g,"/dev/binder"))return binder_open(0,fl); if(eq(g,"/dev/hwbinder"))return binder_open(1,fl); if(eq(g,"/dev/vndbinder"))return binder_open(2,fl);
   if(eq(g,"/dev/snd/controlC0"))return mixer_open(ce);
   if(eq(g,"/dev/access_token_id"))return sc(N_memfd,(u64)"access_token",ce);
   if(eq(g,"/dev/code_sign"))return sc(N_memfd,(u64)"code_sign",ce);

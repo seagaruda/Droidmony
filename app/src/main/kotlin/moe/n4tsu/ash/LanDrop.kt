@@ -8,7 +8,11 @@ import java.net.*
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.security.SecureRandom
-import java.util.concurrent.Executors
+import java.util.concurrent.ArrayBlockingQueue
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.RejectedExecutionException
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
 /** Ephemeral LAN HTTP server for browser drag-and-drop package delivery without extra Android permissions. */
@@ -20,12 +24,18 @@ class LanDrop(private val c: Context, private val ttlMs: Long = 10 * 60_000L) : 
     private val server = ServerSocket().apply { reuseAddress = true; bind(InetSocketAddress(0)) }
     val port: Int = server.localPort
     private val dir = dir(c).apply { mkdirs() }
-    private val pool = Executors.newCachedThreadPool()
+    private val pool = ThreadPoolExecutor(
+        6, 6, 30L, TimeUnit.SECONDS, ArrayBlockingQueue(16),
+        { r -> Thread(r, "lan-drop").apply { isDaemon = true } },
+        ThreadPoolExecutor.AbortPolicy()
+    ).apply { allowCoreThreadTimeOut(true) }
+    private val sockets = ConcurrentHashMap.newKeySet<Socket>()
     private val uploading = AtomicBoolean(false)
     private val closed = AtomicBoolean(false)
-    @Volatile private var activeSock: Socket? = null
     @Volatile private var deadline: Long = System.currentTimeMillis() + ttlMs
     private val main = android.os.Handler(android.os.Looper.getMainLooper())
+    private val acceptThread: Thread
+    private val ttlThread: Thread
 
     var open by mutableStateOf(true); private set
     var activeFile by mutableStateOf<String?>(null); private set
@@ -34,36 +44,61 @@ class LanDrop(private val c: Context, private val ttlMs: Long = 10 * 60_000L) : 
     val files = mutableStateListOf<Received>()
 
     init {
-        pool.execute { while (!closed.get()) { val s = try { server.accept() } catch (_: IOException) { break }; pool.execute { s.use { handle(it) } } } }
-        pool.execute { while (!closed.get()) { try { Thread.sleep(1000) } catch (_: InterruptedException) { break }; if (!uploading.get() && System.currentTimeMillis() >= deadline) { close(); break } } }
+        acceptThread = Thread({
+            while (!closed.get()) {
+                val s = try { server.accept() } catch (_: IOException) { break }
+                if (closed.get()) { try { s.close() } catch (_: IOException) {}; break }
+                sockets.add(s)
+                if (closed.get()) { sockets.remove(s); try { s.close() } catch (_: IOException) {}; break }
+                try {
+                    pool.execute {
+                        try { s.use { handle(it) } }
+                        finally { sockets.remove(s) }
+                    }
+                } catch (_: RejectedExecutionException) {
+                    sockets.remove(s)
+                    try { s.close() } catch (_: IOException) {}
+                    if (closed.get()) break
+                }
+            }
+        }, "lan-drop-accept").apply { isDaemon = true; start() }
+        ttlThread = Thread({
+            while (!closed.get()) {
+                try { Thread.sleep(1000) } catch (_: InterruptedException) { break }
+                if (!uploading.get() && System.currentTimeMillis() >= deadline) { close(); break }
+            }
+        }, "lan-drop-ttl").apply { isDaemon = true; start() }
     }
 
     private fun touch() { val t = System.currentTimeMillis() + ttlMs; deadline = t; main.post { expiresAt = t } }
 
     private fun handle(sock: Socket) {
+        if (closed.get()) return
         sock.soTimeout = 30_000
         val inp = BufferedInputStream(sock.getInputStream(), 64 * 1024); val out = sock.getOutputStream()
         try {
             val route = LanHttp.parse(LanHttp.readHead(inp), token); touch()
+            if (closed.get()) return
             when (route) {
                 LanHttp.Route.Page -> reply(out, 200, "OK", "text/html; charset=utf-8", html().toByteArray())
-                is LanHttp.Route.Upload -> receive(sock, inp, out, route)
+                is LanHttp.Route.Upload -> receive(inp, out, route)
             }
         } catch (e: LanHttp.HttpError) { reply(out, e.status, e.reason, "text/plain; charset=utf-8", e.reason.toByteArray()) }
         catch (_: Exception) { try { reply(out, 500, "Error", "text/plain; charset=utf-8", "Error".toByteArray()) } catch (_: IOException) {} }
     }
 
-    private fun receive(sock: Socket, inp: InputStream, out: OutputStream, up: LanHttp.Route.Upload) {
+    private fun receive(inp: InputStream, out: OutputStream, up: LanHttp.Route.Upload) {
         if (!uploading.compareAndSet(false, true)) throw LanHttp.HttpError(409, "Busy")
         var part: File? = null
         try {
+            if (closed.get()) throw IOException("closed")
             val stamp = System.currentTimeMillis().toString(36)
             val p = File(dir, "$stamp-${up.fileName}.part"); val dest = File(dir, "$stamp-${up.fileName}")
             val root = dir.canonicalFile.path + File.separator
             if (!dest.canonicalFile.path.startsWith(root)) throw LanHttp.HttpError(400, "Bad path")
             part = p
-            activeSock = sock
             if (Installer.free(c) < up.contentLength + (512L shl 20)) throw LanHttp.HttpError(507, "Not enough storage")
+            if (closed.get()) throw IOException("closed")
             main.post { activeFile = up.fileName; activeProgress = 0f }
             FileOutputStream(p).use { fos ->
                 val buf = ByteArray(1 shl 17); var got = 0L; var last = 0L
@@ -83,7 +118,7 @@ class LanDrop(private val c: Context, private val ttlMs: Long = 10 * 60_000L) : 
             main.post { files.add(Received(dest, up.fileName, up.contentLength)) }
             reply(out, 200, "OK", "application/json; charset=utf-8", "{\"ok\":true}".toByteArray())
         } finally {
-            activeSock = null; part?.delete(); uploading.set(false); main.post { activeFile = null; activeProgress = 0f }
+            part?.delete(); uploading.set(false); main.post { activeFile = null; activeProgress = 0f }
         }
     }
 
@@ -114,8 +149,10 @@ class LanDrop(private val c: Context, private val ttlMs: Long = 10 * 60_000L) : 
     override fun close() {
         if (!closed.compareAndSet(false, true)) return
         main.post { open = false }
-        try { activeSock?.close() } catch (_: IOException) {}
+        ttlThread.interrupt()
         try { server.close() } catch (_: IOException) {}
+        for (s in sockets) try { s.close() } catch (_: IOException) {}
+        sockets.clear()
         pool.shutdownNow()
     }
 

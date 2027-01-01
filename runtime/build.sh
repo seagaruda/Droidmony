@@ -18,4 +18,6 @@ for s in S:
         name, _, _, _, value, _ = struct.unpack_from('<IBBHQQ', d, s[4] + 24 * k)
         if d[names + name:].split(b'\0', 1)[0] == b'rt_entry': open(sys.argv[1] + '.entry', 'w').write(hex(value))
 P
-[ -s build/msh.entry ]; ls -la build/msh
+[ -s build/msh.entry ]
+STRIP=$(command -v llvm-strip || true); [ -n "$STRIP" ] || [ ! -x "$NDKBIN/llvm-strip" ] || STRIP=$NDKBIN/llvm-strip; [ -z "$STRIP" ] || "$STRIP" --strip-all build/msh
+ls -la build/msh

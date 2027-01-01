@@ -55,7 +55,7 @@ object Fleet {
     /** A new device beside `from`: the same kind and habits, but a machine of its own. */
     fun beside(from: Device, name: String): Settings {
         val s = Settings(from.conf.toString())
-        for (k in s.keys) if (k.startsWith("device.") || k.startsWith("net.") || k.startsWith("sim.") || k == Settings.ZONE) s[k] = ""
+        for (k in s.keys) if (k.startsWith("device.") || k.startsWith("net.") || k.startsWith("sim.") || k == Settings.HOTSPOT || k == Settings.ZONE) s[k] = ""
         s[Settings.NAME] = name; s[Settings.BASE] = from.base ?: from.id; s[Identity.SERIAL] = Identity.serial()
         return s
     }
@@ -75,6 +75,9 @@ object Fleet {
     val never = setOf("data", "dev", "log", "mnt", "storage", "config", "tmp", ".wipe", "updater", "eng_system", "eng_chipset", "module_update")
     /** Small, and written to by both. */
     val copied = setOf(".fake", "sys")
+
+    /** Whether a container can lend this, a path below Droidmony's files: system files only. HarmonyOS can make links as well, and one of its own must not lead to another container's data or secrets. */
+    fun lends(path: String): Boolean { val w = path.split('/'); return w.size > 2 && w[1] == "root" && w[2] !in never && ".." !in w }
 
     enum class How { LINK, COPY, DESCEND, SKIP }
     fun how(path: String, folder: Boolean): How = when {

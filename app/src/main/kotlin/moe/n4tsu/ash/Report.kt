@@ -20,6 +20,8 @@ class Refusal(val title: String, val body: String, val cause: String?, val detai
                 Fault.Kind.KILLED -> say(R.string.android_ends_harmonyos_programs) to say(R.string.was_ended_from_outside, f.program)
                 Fault.Kind.RUNTIME -> say(R.string.the_first_program_did_not) to say(R.string.ended_with, f.program, f.how) }
             return Refusal(say(R.string.harmonyos_could_not_be_started), body, cause, ((if (f.kind == Fault.Kind.CRASH || f.kind == Fault.Kind.KILLED) emptyList() else f.lines) + more).distinct().joinToString("\n") { Installer.plain(c, it) }.ifEmpty { null }, true) }
+        /** It was up, and Android has probably ended it twice in a row. */
+        @JvmStatic fun killed(c: Context): Refusal { val say = Store.say(c); return Refusal(say(R.string.harmonyos_was_ended_twice), say(R.string.android_has_probably_ended_it), say(R.string.was_ended_from_outside, "init"), null, true) }
         /** Something went wrong before HarmonyOS' first program was there. */
         @JvmStatic fun of(c: Context, m: String): Refusal { val say = Store.say(c); return Refusal(say(R.string.harmonyos_could_not_be_started), say(R.string.an_error_came_up_before), if ("ENOSPC" in m || "No space" in m) say(R.string.android_has_too_little_free) else say(R.string.error_of_the_preparation), Installer.plain(c, m), true) }
     }

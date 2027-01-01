@@ -78,7 +78,7 @@ import kotlinx.coroutines.*
     val size by produceState(0L, way, src, data) { value = if (way == "share" && data) withContext(Dispatchers.IO) { Installer.size(c, java.io.File(Store.root(c, src), "data")) } else 0L }
 
     val baseRoom = if (way == "share") (size + (400L shl 20)) to (size + (100L shl 20)) else if (way == "net" && net == null && cachedHit == null) Firmware.room("pc") else if (way == "file" && file == null) null else (if (way == "net") cachedHit?.pack?.offer ?: net else file?.pack?.offer)?.room ?: Firmware.room(kind)
-    val zipTotal = net?.size ?: partialHit?.total ?: if (kind == "pc") 12_000_000_000L else 7_100_000_000L
+    val zipTotal = net?.size ?: partialHit?.total ?: Firmware.offers.firstOrNull { it.kind == kind }?.size ?: 7_100_000_000L
     val extraZipPeak = if (way == "net" && keepZip && cachedHit == null) maxOf(0L, zipTotal - (partialHit?.downloaded ?: 0L)) else 0L
     val extraZipKept = if (way == "net" && keepZip && cachedHit == null) zipTotal else 0L
     val appRoom = chosen.sumOf { it.size * 2 } // HarmonyOS keeps the package and what it unpacks out of it
@@ -100,7 +100,7 @@ import kotlinx.coroutines.*
             else -> Installer.create(c, source!!, n, data, l.say, apps)
         })
     }
-    if (mobile) Sure(t(R.string.download_over_mobile_data), t(R.string.about_will_be_used_wi, net?.let { Meter.size(maxOf(0L, it.size - (partialHit?.downloaded ?: 0L))) } ?: "7–12 GB"), t(R.string.download), close = { mobile = false }) { go() }
+    if (mobile) Sure(t(R.string.download_over_mobile_data), t(R.string.about_will_be_used_wi, net?.let { Meter.size(maxOf(0L, it.size - (partialHit?.downloaded ?: 0L))) } ?: "7–16 GB"), t(R.string.download), close = { mobile = false }) { go() }
 
     val before = { if (step > 0) step-- else back() }; BackHandler(step > 0) { step-- }; val keyboard = LocalSoftwareKeyboardController.current
     val next = when (at) { "net" -> net != null || NetSource.good(url); "file" -> file != null; "source" -> source != null; "contents" -> !(data && l.on(src)); "check" -> ready; else -> true }
@@ -119,8 +119,11 @@ import kotlinx.coroutines.*
                 pick(R.drawable.ic_upload_file, l.t(R.string.a_saved_firmware), l.t(R.string.choose_its_zip_file), way == "file") { way = "file" }
                 if (l.devices.isNotEmpty()) pick(R.drawable.ic_content_copy, l.t(R.string.from_a_container), l.t(R.string.shares_its_system_or_copies), way == "share") { way = "share" } } }
             "net" -> Question(R.drawable.ic_download, t(R.string.which_harmonyos), t(R.string.a_phones_fits_this_screen)) {
-                for (two in Firmware.offers.chunked(2)) Row(Modifier.height(IntrinsicSize.Max), Arrangement.spacedBy(12.dp)) { for (o in two) OfferCard(o, o.id == offer, Modifier.weight(1f).fillMaxHeight()) { offer = o.id }; if (two.size == 1) Spacer(Modifier.weight(1f)) }
-                Group { pick(R.drawable.ic_lan, l.t(R.string.another_address), l.t(R.string.a_full_package_on_a), net == null) { offer = "" } }
+                for (two in Firmware.offers.filter { it.primary }.chunked(2)) Row(Modifier.height(IntrinsicSize.Max), Arrangement.spacedBy(12.dp)) { for (o in two) OfferCard(o, o.id == offer, Modifier.weight(1f).fillMaxHeight()) { offer = o.id }; if (two.size == 1) Spacer(Modifier.weight(1f)) }
+                Group {
+                    for (o in Firmware.offers.filter { !it.primary }) pick(outline(o.kind), o.name, "${o.version} · ${Meter.size(o.size)}", o.id == offer) { offer = o.id }
+                    pick(R.drawable.ic_lan, l.t(R.string.another_address), l.t(R.string.a_full_package_on_a), net == null) { offer = "" }
+                }
                 if (net == null) { val bad = url.isNotEmpty() && !NetSource.good(url); OutlinedTextField(url, { url = it.trim() }, Modifier.fillMaxWidth(), label = { Text("URL") }, placeholder = { Text("https://…/update_full_base.zip") }, isError = bad, supportingText = if (bad) { { Text(t(R.string.only_addresses_of_huaweis_servers)) } } else null, shape = MaterialTheme.shapes.large, maxLines = 4) }
                 if (cachedHit != null) Notice(R.drawable.ic_check_circle, t(R.string.cached_firmware_found, cachedHit.name))
                 else {
