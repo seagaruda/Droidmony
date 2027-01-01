@@ -2,7 +2,7 @@
 
 The Mate 60, Pura 70, Mate X5 and their successors have a GPU of HUAWEI's own, the Maleoon. Mesa has no driver for it. As with the [PowerVR](powervr.md) of the Pixel 10, Droidmony takes the driver Android has (HarmonyOS 4.2 is an Android 12): HarmonyOS' Vulkan calls go over a bridge to a small Android program of the app (`drivers/vkbridge/`).
 
-**This is an experiment that no phone has run yet.** It was written from what the driver of a Mate 60 Pro says of itself (driver 1005.78, Vulkan 1.2.309) and tried on a computer, with a software driver that was given the same extensions and nothing else.
+**This is an experiment that one phone has run so far.** It was written from what the driver of a Mate 60 Pro says of itself (driver 1005.78, Vulkan 1.2.309) and tried on a computer, with a software driver that was given the same extensions and nothing else. On 2027-01-01 HarmonyOS 7 (Pura 70 Pro+, 7.0.0.130) got into the system on a phone of the Mate 60 Pro series with HarmonyOS 4.2, by its owner's word. How well it draws, video, the camera and a long run have not been looked at yet.
 
 ## What is different from the PowerVR
 
