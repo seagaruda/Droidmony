@@ -24,6 +24,7 @@
     <string name="free_space">可用空间</string>
     <string name="needs">%1$s（需要：至少%2$s）</string>
     <string name="only_adreno_and_mali_are_supported">需要Adreno（Snapdragon）、Mali-G76（麒麟990）、Mali-G310/G610/G710及更新的Mali或Immortalis，或支持Vulkan 1.2+的GPU（如Pixel 10 PowerVR）才能显示HarmonyOS的画面。</string>
+    <string name="cpu_phone_firmware_unsupported">此处理器缺少ARMv8.1/8.3指令（atomics与lrcpc），手机固件（Pura、Mate）无法启动；但MatePad Air等平板或电脑固件仍可尝试运行。</string>
     <string name="linux_4_19_or_newer">需要4.19或更高版本的内核。</string>
     <string name="not_enough_memory">内存不足</string>
     <string name="memory_too_low">至少需要6 GB内存。内存低于此容量的设备在启动HarmonyOS时会被Android强制结束。</string>
@@ -46,7 +47,7 @@
     <string name="camera_and_microphone">相机和麦克风</string>
     <string name="for_the_apps_inside_harmonyos">供HarmonyOS中的应用拍摄和录音</string>
     <string name="location">位置信息</string>
-    <string name="only_for_the_name_of">仅用于获取Wi-Fi名称</string>
+    <string name="what_location_is_for">用于在HarmonyOS中使用当前位置，并显示Wi-Fi名称和附近的Wi-Fi</string>
     <string name="all_is_ready">准备就绪</string>
     <string name="a_limit_is_still_on">仍有限制未解除</string>
     <string name="next_comes_a_container_one">接下来创建一个用于安装HarmonyOS的容器吧。</string>
@@ -161,8 +162,12 @@
     <string name="choose_its_zip_file">选择已下载的zip文件</string>
     <string name="from_a_container">已有的容器</string>
     <string name="shares_its_system_or_copies">共享系统，或完整复制</string>
-    <string name="which_harmonyos">选择机型</string>
-    <string name="a_phones_fits_this_screen">Pura为竖屏，MateBook为横屏。</string>
+    <string name="select_firmware">选择固件</string>
+    <string name="phones">手机</string>
+    <string name="tablets">平板</string>
+    <string name="computers">电脑</string>
+    <string name="fold_about">折叠屏，内屏和外屏都可以体验</string>
+    <string name="edge_about">平板模式和电脑模式都可以使用</string>
     <string name="another_address">使用其他网址</string>
     <string name="a_full_package_on_a">HUAWEI服务器上的完整软件包</string>
     <string name="only_addresses_of_huaweis_servers">只能使用HUAWEI服务器的网址（dbankcdn.com、hicloud.com、huawei.com）</string>
@@ -442,6 +447,9 @@
     <string name="saved_most_files_are_read">已保存。大多数文件会在下次启动时生效。</string>
     <string name="save">保存</string>
     <string name="save_to_android">导出到Android</string>
+    <string name="save_empty_file">要导出空文件吗？</string>
+    <string name="empty_file_note">此文件为 0 B。如果仍在写入，请稍后重试。</string>
+    <string name="export_incomplete">无法确认文件已完整导出，请检查目标文件。</string>
     <string name="back_to_the_original">恢复原文件</string>
     <string name="restored">已恢复</string>
     <string name="shared_with_another_container_saving">此文件与其他容器共享。保存后，“%1$s”会使用自己的副本。</string>
@@ -621,10 +629,9 @@
     <string name="background_audio">允许后台播放</string>
     <string name="background_audio_note">应用退到后台时继续播放HarmonyOS声音</string>
     <string name="androids_permissions">Android权限</string>
-    <string name="location_is_only_for_the">位置权限仅用于获取Wi-Fi名称。按照Android的规定，没有此权限就无法获取。</string>
+    <string name="what_location_is_for_long">位置权限用于向HarmonyOS的应用提供当前位置，并在HarmonyOS中显示Wi-Fi名称和附近的Wi-Fi。按照Android的规定，没有此权限，两者都无法获取。</string>
     <string name="limited_harmonyos_can_stop_with">有限制。关闭屏幕后，HarmonyOS可能会停止</string>
     <string name="limited_harmonyos_can_end_halfway">有限制。HarmonyOS可能会中途退出</string>
-    <string name="name_of_the_wi_fi">Wi-Fi名称</string>
     <string name="shizuku_not_installed">未安装</string>
     <string name="shizuku_not_running">未运行</string>
     <string name="all_in_androids_settings">在Android设置中查看</string>
@@ -748,4 +755,14 @@
     <string name="sync_hotspot_config">双向同步热点配置</string>
     <string name="sync_hotspot_config_note">在鸿蒙中修改名称、密码或频段也会更改 Android 热点。热点重启会断开已连接的设备。启动时或两边同时修改时以 Android 为准。鸿蒙可显示并保存密码，关闭同步后仍会保留。</string>
     <string name="sync_hotspot_note">允许此容器开关 Android 的真实热点，并在可用时查看已连接设备的名称、IP 地址和 MAC 地址。热点配置沿用 Android 设置。关闭热点将断开已连接的设备。</string>
+    <string name="external_display">外接显示器</string>
+    <string name="external_display_shows_second">连接期间，在上面显示HarmonyOS的第二块屏幕</string>
+    <string name="the_screen_did_not_turn">屏幕没有转为横屏。请将设备旋转到横屏或开启自动旋转后重试。</string>
+    <string name="shared_clipboard">共享剪贴板</string>
+    <string name="shared_clipboard_note">在HarmonyOS中复制的文字可以粘贴到Android，反之亦然</string>
+    <string name="calls">通话</string>
+    <string name="incoming_call">来电</string>
+    <string name="incoming_video_call">视频来电</string>
+    <string name="answer_call">接听</string>
+    <string name="decline_call">拒绝</string>
 </resources>

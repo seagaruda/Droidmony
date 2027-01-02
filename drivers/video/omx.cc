@@ -76,7 +76,7 @@ static u32 e_get(Comp*c,u32 i,u32*u){ if(!c->k->enc)return 0; if(i==0x6fa00001){
     for(u32 k=0;k<c->nkept;k++)if(c->kept[k][0]==u[0]&&c->kept[k][63]==i)memcpy(u+2,c->kept[k]+2,(n-2)*4); return 1; } return 0; }
 static u32 e_set(Comp*c,u32 i,const u32*u){ if(!c->k->enc)return 0; switch(i){
   case 0x6fa00002: LOG(4,"encoder port %{public}u uses buffer type %{public}u",u[2],u[3]); return (u[2]?u[3]==2:u[3]==8||u[3]==4)?1:BadParam;
-  case 0x6fa00004: { u32 f=u[3]?u[3]:u[4]; LOG(4,"encoder port %{public}u: %{public}u %{public}u",u[2],u[3],u[4]); if(!u[2]){ if(f!=24&&f!=25&&f!=35&&f!=36)return BadParam; c->port[0].color=f; } return 1; }
+  case 0x6fa00004: { u32 f=u[3]?u[3]:u[4]; LOG(4,"encoder port %{public}u: %{public}u %{public}u",u[2],u[3],u[4]); if(!u[2]){ if(f!=12&&f!=24&&f!=25&&f!=35&&f!=36)return BadParam; c->port[0].color=f; } return 1; }
   case 0x06000004: c->control=u[3]==2?2:1; if(u[4])c->bitrate=u[4]; LOG(4,"%{public}u bits per second",c->bitrate); return 1;
   case 0x06000011: if(u[3]){ c->bitrate=u[3]; c->set=false; } return 1; case 0x06000012: if(u[3])c->port[0].rate=u[3]; return 1; case 0x06000013: c->key=true; return 1;
   // An even quality instead of a number of bits (the cut-out of the person in a film with cinema effects), and the range of the quantizer it may use, u[3] to u[2]. MediaCodec's encoders seldom have such a mode: it gets as many bits as pictures of that quality take,

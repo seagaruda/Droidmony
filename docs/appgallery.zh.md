@@ -115,6 +115,8 @@ Droidmony 的运行方式是将 HarmonyOS 的用户态进程直接运行在宿�
 | 应用 / 组件 | 容器内常见表现 | 原因说明 | 替代或处理方式 |
 |---|---|---|---|
 | **花瓣地图（Petal Maps）**（`com.huawei.hmos.maps.app`、`com.huawei.hms.mapservice`） | 即使容器定位本身正常，底图仍空白、搜索提示网络或鉴权失败、离线地图列表无法获取 | 地图的在线瓦片（`v3`）、地点搜索、逆地理编码与离线地图下载均通过 `OUCS` / `TSMS` 申请 `com.huawei.hms.mapservice` 凭证，同样触发 `OUCS 631008` / `HUKS 12000012`，被服务端以 `401`（`010017` / `App authentication failed`）拒绝 | 使用系统浏览器访问网页版地图，或安装不依赖华为 `Map Kit` / `TSMS` 的未加密第三方原生地图 `.hap` |
+| **主题商店（Themes）**（#407、#85） | 无法下载在线主题、字体或壁纸资源 | 与 AppGallery 相同，下载接口通过 HUKS / TSMS 校验设备硬件证明与官方套件身份 | 属于已知限制，无须为此单独提交 Issue |
+| **商用元服务（Atomic Services）**（#428） | 无法通过商店或云端拉起、下载或运行商用元服务 | 依赖华为云端分发、HUKS 匿名证明及（若开启）`codeProtect` 代码加密，容器内无法完成验签与解密 | 属于已知限制，无须为此单独提交 Issue |
 | **卓易通（DroiTong）**（`com.droi.tong`） | 首页／搜索提示网络或服务异常，且无法启动内部兼容环境运行 APK | **双重限制**：① 其版本检查与搜索接口同样直接调用 `huks.anonAttestKeyItem()` 上报 `keyAttestation`，无法通过华为云端匿名证明；② 卓易通本质上是 HarmonyOS 用来运行 Android 应用的 **Anco 兼容容器**，依赖固件中约 1.2 GB 的 `anco_hmos` 分区以及华为私有的 `virt_service` 与内核级容器能力。Droidmony 本身运行在 Android 上，既跳过不解压 `anco_hmos` 分区，也不具备华为内核级 Anco 虚拟化支持，无法在容器内再嵌套运行 Android 容器（卓易蒙已经尽力去优化体验了） | 直接在宿主机 Android 系统中安装并运行 Android APK |
 | **部分 HMS 云端服务与高安全等级应用** | 例如网络辅助定位／云配置（`com.huawei.hmos.location:core` 日志出现 `OUCS 631008`），或部分银行、支付、数字证书类应用登录／交易被拒 | 同样依赖 HUKS 匿名密钥证明、设备完整性校验或 TEE 安全应用（注：`com.huawei.hmos.location:core` 的云配置失败不影响 Droidmony 桥接宿主机 GNSS 定位） | 属于已知限制，无须为此单独提交 Issue |
 
@@ -167,7 +169,7 @@ Droidmony 的运行方式是将 HarmonyOS 的用户态进程直接运行在宿�
 
 **问：除了 AppGallery，还有哪些功能可能受影响？**
 
-答：凡是依赖 HUKS 匿名密钥证明（`anonAttestKeyItem` / `OUCS` / `TSMS`）、华为设备安全服务或 TEE 安全应用的功能，在容器内都可能无法使用——最常见的包括内置的**花瓣地图**（在线底图、搜索、离线地图下载均依赖 `TSMS` 凭证）、**卓易通**（云端接口校验 `anonAttestKeyItem`，且其底层还依赖华为内核级 `anco_hmos` Android 兼容容器），以及部分对设备真实性有要求的支付、银行、数字证书类应用。这和 AppGallery 是同一个根本原因，详见上文“其他同样受此限制的系统应用与组件”一节，不属于单独的 Bug。
+答：凡是依赖 HUKS 匿名密钥证明（`anonAttestKeyItem` / `OUCS` / `TSMS`）、华为设备安全服务或 TEE 安全应用的功能，在容器内都可能无法使用——最常见的包括内置的**花瓣地图**（在线底图、搜索、离线地图下载均依赖 `TSMS` 凭证）、**主题商店**（#407、#85）、**商用元服务**（#428）、**卓易通**（云端接口校验 `anonAttestKeyItem`，且其底层还依赖华为内核级 `anco_hmos` Android 兼容容器），以及部分对设备真实性有要求的支付、银行、数字证书类应用。这和 AppGallery 是同一个根本原因，详见上文“其他同样受此限制的系统应用与组件”一节，不属于单独的 Bug。
 
 **问：AppGallery 打开后会卡住或过一会儿自己退出，是不是 Bug？**
 

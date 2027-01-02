@@ -72,7 +72,7 @@ class Chores(private val c: Context, private val id: String) {
     private fun unpack(path: String, to: String, t: Task): String { val f = tree.real(path); val d = tree.name(to); tree.own(d); val at = tree.real(d); val n = free(at, f.name.replace(Regex("(?i)\\.(tar\\.gz|tgz|tar|gz|zip|hap|hsp|app|jar|apk)$"), "").let { if (it == f.name) "$it.d" else it }); val part = File(at, ".$n.part"); if (tree.there(part)) Installer.wipe(part); if (!part.mkdir()) throw IOException(n); t.of = 0
         fun place(e: String, folder: Boolean): File? { val w = e.split('/').filter { it.isNotEmpty() && it != "." }; if (w.isEmpty()) return null; if (".." in w || w.any { '\u0000' in it }) throw IOException("name"); val x = File(part, w.joinToString("/")); (if (folder) x else x.parentFile!!).mkdirs(); t.on(w.last()); t.at++; return x }
         fun put(e: String, i: InputStream) { place(e, false)?.let { x -> x.outputStream().use { pour(i, it, t) }; Os.chmod(x.path, 420) } }
-        try { val head = ByteArray(262).also { b -> f.inputStream().use { it.read(b) } }
+        try { val head = ByteArray(262).also { b -> f.inputStream().use { i -> var k = 0; while (k < b.size) { val n = i.read(b, k, b.size - k); if (n < 0) break; k += n } } }
             when { head[0] == 'P'.code.toByte() && head[1] == 'K'.code.toByte() -> ZipFile(f).use { z -> t.of = z.size(); for (e in z.entries()) if (e.isDirectory) place(e.name, true) else z.getInputStream(e).use { put(e.name, it) } }
                 head[0] == 0x1f.toByte() && head[1] == 0x8b.toByte() -> { val tar = GZIPInputStream(f.inputStream().buffered()).use { g -> val b = ByteArray(262); var k = 0; while (k < 262) { val m = g.read(b, k, 262 - k); if (m < 0) break; k += m }; tar(b) }; GZIPInputStream(f.inputStream().buffered(1 shl 16)).use { if (tar) untar(it, ::place, ::put) else put(f.name.removeSuffix(".gz"), it) } }
                 tar(head) -> f.inputStream().buffered(1 shl 16).use { untar(it, ::place, ::put) }
@@ -80,7 +80,7 @@ class Chores(private val c: Context, private val id: String) {
             if (!part.renameTo(File(at, n))) throw IOException(n) } finally { if (part.exists()) Installer.wipe(part) }; return if (d.isEmpty()) n else "$d/$n" }
     private fun tar(b: ByteArray) = String(b, 257, 5, Charsets.ISO_8859_1) == "ustar"
     private fun untar(i: InputStream, place: (String, Boolean) -> File?, put: (String, InputStream) -> Unit) { val h = ByteArray(512); var long: String? = null
-        fun fill(b: ByteArray): Boolean { var k = 0; while (k < b.size) { val n = i.read(b, k, b.size - k); if (n < 0) return false; k += n }; return true }
+        fun fill(b: ByteArray): Boolean { var k = 0; while (k < b.size) { val n = i.read(b, k, b.size - k); if (n < 0) { if (k == 0) return false; throw IOException("archive") }; k += n }; return true }
         fun word(at: Int, n: Int) = String(h, at, n).substringBefore('\u0000').trim()
         while (fill(h)) { if (h.all { it == 0.toByte() }) break; val size = word(124, 12).ifEmpty { "0" }.toLongOrNull(8) ?: throw IOException("archive"); if (size < 0) throw IOException("archive"); val rest = ((512 - size % 512) % 512).toInt(); val kind = h[156].toInt().toChar()
             if (kind == 'L' || kind == 'x') { if (size > 1 shl 20) throw IOException("archive"); val b = ByteArray(size.toInt()); if (!fill(b) || !fill(ByteArray(rest))) throw IOException("archive"); long = if (kind == 'L') String(b).substringBefore('\u0000') else Regex("(?m)^\\d+ path=(.*)$").find(String(b))?.groupValues?.get(1) ?: long; continue }

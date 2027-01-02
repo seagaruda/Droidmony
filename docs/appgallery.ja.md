@@ -40,6 +40,8 @@ Droidmonyは未改変のAndroidカーネル上で動作するため、HUAWEI TEE
 コンテナ内で**Petal Maps（花瓣地図）**や**DroiTong（卓易通）**などの内蔵アプリが「ネットワークエラーのように見える」状態になるのも、コンテナの通信障害ではなく同じ仕組みによるものです。
 
 - **Petal Maps（`com.huawei.hmos.maps.app`、`com.huawei.hms.mapservice`）**：コンテナのGNSS測位自体が機能していても、地図タイルが表示されず、検索やオフライン地図取得も失敗します。オンラインタイル（`v3`）や地点検索・オフライン地図APIが`OUCS`/`TSMS`経由で`com.huawei.hms.mapservice`の認証情報を要求し、同じHUKS匿名デバイス証明（`OUCS 631008` / `HUKS 12000012`）で失敗してサーバーから`401`（`010017` / `App authentication failed`）が返るためです。ブラウザでWeb地図を使うか、HUAWEI Map Kit/TSMSに依存しない未暗号化のサードパーティ製ネイティブ地図`.hap`を利用してください。
+- **テーマアプリ（#407、#85）**：テーマやフォントのダウンロードはAppGalleryと同じくHUKS/TSMSで端末証明と公式パッケージ署名を検証するため失敗します。
+- **商用アトミックサービス（#428）**：HUAWEIのクラウド配信、HUKS匿名デバイス証明、および（有効時）`codeProtect`暗号化に依存するため、コンテナ内では起動・実行できません。
 - **DroiTong（卓易通、`com.droi.tong`）**：**2つの理由**で動作しません。① バージョン確認や検索APIが`huks.anonAttestKeyItem()`を直接呼び出すため、同じくHUAWEIクラウドの匿名証明を通りません。② DroiTongの本質はHarmonyOS上でAndroidアプリを動かす**Anco互換コンテナ**であり、展開をスキップしている約1.2 GBの`anco_hmos`パーティションとHUAWEI独自の`virt_service`・カーネル級コンテナ機能に依存します。Droidmony自体がAndroid上で動いているため、その中にHUAWEIカーネル級のAndroidコンテナを入れ子で起動することはできません。AndroidのAPKはホスト側のAndroidで直接実行してください。
 - **その他のHMSサービスや高セキュリティアプリ**：`com.huawei.hmos.location:core`のクラウド設定（ホストからのGNSS測位ブリッジ自体には影響しません）や、端末の正当性検証・TEEを要求する決済・銀行・電子証明書系アプリも同様の理由で失敗します。
 
@@ -64,7 +66,7 @@ Droidmonyは未改変のAndroidカーネル上で動作するため、HUAWEI TEE
 
 - **この制限に当たるか確認する：** コンテナの「ログ」画面でHarmonyOSのログを選び、該当アプリをもう一度操作してから`appgallery`、`huks`、`attest`、`dcm`、`OUCS`、`631008`、`12000012`、`teec`を検索します。ここで出るエラーは上記の想定どおりの結果なので、新しいIssueを作る必要はありません。HarmonyOSのほかの部分でも問題が出る場合は、すべてのログを保存してGitHubで報告してください。
 - **将来AppGalleryは使えるようになるか：** HUAWEI実機だけが持つ証明書を求められる限り使えません。AppGalleryのデータ消去、再ログイン、コンテナの作り直しでも変わりません。
-- **ほかに影響を受ける機能：** 内蔵の**Petal Maps**（地図タイル・検索・オフライン地図取得が`OUCS`/`TSMS`認証を要求）や**DroiTong（卓易通）**（クラウドAPIでの`anonAttestKeyItem`検証に加え、HUAWEIカーネル級の`anco_hmos` Android互換コンテナに依存）のほか、HUKS匿名キー証明・HUAWEIのデバイスセキュリティサービス・TEEアプリに依存する決済・銀行アプリなども同じ理由で動かない場合があります。
+- **ほかに影響を受ける機能：** 内蔵の**Petal Maps**（地図タイル・検索・オフライン地図取得が`OUCS`/`TSMS`認証を要求）、**テーマアプリ**（#407、#85）、**商用アトミックサービス**（#428）、**DroiTong（卓易通）**（クラウドAPIでの`anonAttestKeyItem`検証に加え、HUAWEIカーネル級の`anco_hmos` Android互換コンテナに依存）のほか、HUKS匿名キー証明・HUAWEIのデバイスセキュリティサービス・TEEアプリに依存する決済・銀行アプリなども同じ理由で動かない場合があります。
 - **署名済みパッケージのインストール：** まず元の署名のままインストールを試みます。HarmonyOSがその署名を信頼しない場合、「元の署名のままインストール」がオフならDroidmonyがスマホ上で署名し直します。デバッグ署名のパッケージは、プロファイルにコンテナのUDIDを含め、開発者モードをオンにする必要があります。
 
 詳しい説明と参考資料は[中国語版](appgallery.zh.md)を参照してください。

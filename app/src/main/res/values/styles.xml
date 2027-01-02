@@ -5,4 +5,8 @@
     <item name="android:windowAnimationStyle">@null</item>
     <item name="android:windowLayoutInDisplayCutoutMode">always</item>
   </style>
+    <!-- a call over the whole screen: dark from the first moment -->
+    <style name="Ring" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@android:color/black</item>
+    </style>
 </resources>

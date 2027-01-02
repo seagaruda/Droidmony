@@ -121,9 +121,15 @@ object Signer {
     fun inspectApp(c: FileChannel, scratch: File): List<Inspection> {
         val outer = Zip(ChannelBytes(c)); val list = outer.items.filter { !it.text.endsWith("/") && (it.text.endsWith(".hap", true) || it.text.endsWith(".hsp", true)) }
         if (list.isEmpty()) throw IOException("no HAP inside"); if (list.size > 200) throw IOException("too many packages in .app")
+        val budget = 4L shl 30; var total = 0L
         return list.map { i -> val nm = i.text.substringAfterLast('/')
             if (i.method == 0) { val z = Zip(ChannelBytes(c, i.at, i.packed)); val a = about(z); Inspection(nm, a.bundle, a.permissions, isSigned(z), a.deviceTypes) }
-            else { scratch.mkdirs(); val tmp = File.createTempFile("inspect-", ".hap", scratch); try { var w = 0L; tmp.outputStream().use { o -> outer.stream(i) { b, n -> w += n; if (w > 4L shl 30) throw IOException("$nm: too large"); o.write(b, 0, n) } }; inspect(tmp).let { Inspection(nm, it.bundle, it.permissions, it.signed, it.deviceTypes) } } finally { tmp.delete() } } }
+            else {
+                if (i.packed < 0 || i.packed > budget - total) throw IOException("$nm: too large")
+                scratch.mkdirs(); val tmp = File.createTempFile("inspect-", ".hap", scratch)
+                try { var w = 0L; tmp.outputStream().use { o -> outer.stream(i) { b, n -> w += n; if (w > budget - total) throw IOException("$nm: too large"); if (((w and 0x3fffffL) < n) && scratch.usableSpace in 1L until (64L shl 20)) throw IOException("$nm: not enough space"); o.write(b, 0, n) } }; total += w
+                    inspect(tmp).let { Inspection(nm, it.bundle, it.permissions, it.signed, it.deviceTypes) } } finally { tmp.delete() }
+            } }
     }
 
     /** What the package may do, as the publisher would state it: an ordinary app, with the permissions its packages ask for (or `acls` if restricted). */

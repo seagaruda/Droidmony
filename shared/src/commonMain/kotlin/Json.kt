@@ -15,7 +15,11 @@ object Json {
             '{' -> { i++; val m = LinkedHashMap<String, Any?>(); if (next() == '}') { i++; return m }; while (true) { space(); val k = string(); eat(':'); m[k] = value(deep + 1); if (next() == ',') i++ else { eat('}'); return m } } }
             '[' -> { i++; val l = ArrayList<Any?>(); if (next() == ']') { i++; return l }; while (true) { l += value(deep + 1); if (next() == ',') i++ else { eat(']'); return l } } }
             '"' -> return string()
-            else -> { val s = i; while (i < t.length && (t[i].isLetterOrDigit() || t[i] in "+-.")) i++; return when (val w = t.substring(s, i)) { "true" -> true; "false" -> false; "null" -> null; else -> if (c == '-' || c.isDigit()) Num(w) else bad() } } } }
+            else -> { val s = i; while (i < t.length && (t[i].isLetterOrDigit() || t[i] in "+-.")) i++; return when (val w = t.substring(s, i)) { "true" -> true; "false" -> false; "null" -> null; else -> if (number(w)) Num(w) else bad() } } } }
+        private fun number(w: String): Boolean { var i = 0; if (i < w.length && w[i] == '-') i++; if (i >= w.length) return false; if (w[i] == '0') i++ else if (w[i] in '1'..'9') { while (i < w.length && w[i].isDigit()) i++ } else return false
+            if (i < w.length && w[i] == '.') { i++; if (i >= w.length || !w[i].isDigit()) return false; while (i < w.length && w[i].isDigit()) i++ }
+            if (i < w.length && (w[i] == 'e' || w[i] == 'E')) { i++; if (i < w.length && (w[i] == '+' || w[i] == '-')) i++; if (i >= w.length || !w[i].isDigit()) return false; while (i < w.length && w[i].isDigit()) i++ }
+            return i == w.length }
         fun string(): String { if (i >= t.length || t[i] != '"') bad(); i++; val o = StringBuilder(); while (true) { if (i >= t.length) bad(); when (val c = t[i++]) { '"' -> return o.toString()
             '\\' -> { if (i >= t.length) bad(); when (val e = t[i++]) { 'n' -> o.append('\n'); 't' -> o.append('\t'); 'r' -> o.append('\r'); 'b' -> o.append('\b'); 'f' -> o.append('\u000c'); 'u' -> { if (i + 4 > t.length) bad(); o.append((t.substring(i, i + 4).toIntOrNull(16) ?: bad()).toChar()); i += 4 }; '"', '\\', '/' -> o.append(e); else -> bad() } }
             else -> o.append(c) } } }

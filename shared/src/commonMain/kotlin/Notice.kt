@@ -10,6 +10,9 @@ class Notice(val app: String, val name: String, val title: String, val text: Str
     /** What HarmonyOS shows as a banner too: messages, services, customer service, emergencies and calls. News and the rest come quietly. */
     val loud get() = slot in listOf(0, 1, 4, 5, 10)
 
+    /** What goes on now, such as a call: HarmonyOS keeps it in view. */
+    val live get() = slot == 5
+
     companion object {
         /** null: not a whole notification. */
         fun read(t: String): Notice? {

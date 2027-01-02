@@ -55,12 +55,12 @@ import kotlinx.coroutines.*
             switch(R.drawable.ic_layers, l.t(R.string.background_running), l.t(R.string.background_running_note), s.on(Settings.BG_RUN)) { Store.app(c, Settings.BG_RUN, if (it) "1" else "0"); s = Store.app(c); Running.notifyApp(c) }
             switch(R.drawable.ic_volume_up, l.t(R.string.background_audio), l.t(R.string.background_audio_note), s.bgAudio, enabled = s.bgRun) { Store.app(c, Settings.BG_AUDIO, if (it) "1" else "0"); s = Store.app(c); Running.notifyApp(c) } }
         Group(t(R.string.storage)) { for (d in l.devices) info(outline(d.kind), d.name, sizes[d.id]?.let { Meter.size(it) } ?: "…"); info(R.drawable.ic_storage, l.t(R.string.free_in_android), Meter.size(l.free)); page(R.drawable.ic_folder, l.t(R.string.local_firmware_packages), l.t(R.string.local_firmware_packages_note)) { open("packages") } }
-        Group(t(R.string.androids_permissions), t(R.string.location_is_only_for_the)) {
+        Group(t(R.string.androids_permissions), t(R.string.what_location_is_for_long)) {
             tap(R.drawable.ic_battery_full, l.t(R.string.battery_limit), if (g.battery) l.t(R.string.no_limit) else l.t(R.string.limited_harmonyos_can_stop_with)) { Limits.openBattery(c) }
             if (own != null) maker(l) { Limits.openMaker(c) }
             tap(R.drawable.ic_account_tree, l.t(R.string.limit_on_processes), if (g.processes) l.t(R.string.no_limit) else l.t(R.string.limited_harmonyos_can_end_halfway)) { open("processes") }
             tap(R.drawable.ic_notifications, l.t(R.string.notifications), if (g.note) yes else no) { if (g.note) Limits.details(c) else askNotes(home) }; tap(R.drawable.ic_camera, l.t(R.string.camera_and_microphone), if (g.media) yes else no) { if (g.media) Limits.details(c) else askMedia(home) }
-            tap(R.drawable.ic_wifi, l.t(R.string.name_of_the_wi_fi), if (g.wifi) yes else no) { if (g.wifi) Limits.details(c) else askWifi(home) }
+            tap(R.drawable.ic_location, l.t(R.string.location), if (g.wifi) yes else no) { if (g.wifi) Limits.details(c) else askWifi(home) }
             tap(R.drawable.ic_bolt, l.t(R.string.shizuku), shizukuText) {
                 when (shizukuStatus) {
                     ShizukuBridge.Status.NEEDS_PERMISSION -> ShizukuBridge.requestPermission()

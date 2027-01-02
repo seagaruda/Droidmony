@@ -46,6 +46,8 @@ object Identity {
     fun folds(firmware: String) = firmware.lineSequence().firstOrNull { it.substringBefore('=').trim() == FOLD }?.substringAfter('=', "")?.trim()?.trim('"').let { !it.isNullOrEmpty() && !it.startsWith("0") }
     private const val PANEL = "const.window.phyrotation.offset"
     private const val CORNER = "const.product.real_device_radius"
+    /** What HarmonyOS can do with a monitor, in bits. 4: it has a scale of its own there. */
+    private const val MONITOR = "const.settings.extend_display_function_list"
     /**
      * What the user has changed, as a file of parameters of its own. HarmonyOS keeps the first value it reads of a "const." one, so it is put where init looks before the firmware's own files; those stay as they are.
      * `firmware` is the text of the firmware's files, `own` what the user has set by name, `fold` the two screens of a phone that folds,
@@ -58,6 +60,7 @@ object Identity {
         // of a phone that folds in another way there is only one screen here: without a type HarmonyOS takes it for one that does not fold
         else if (folds(firmware)) want += mapOf(FOLD to "", PANEL to "0", "const.window.device.rotate_policy" to "0", "const.fold.screen_rotation.offset" to "0")
         if (corner.isNotEmpty() && Fold.value(firmware, CORNER).toFloatOrNull() != null) want[CORNER] = corner
+        Fold.value(firmware, MONITOR).toIntOrNull()?.let { want[MONITOR] = "${it or 4}" }
         for ((k, v) in own) if (k.startsWith("const.")) want[k] = v
         return want.entries.joinToString("") { "${it.key}=${it.value}\n" }
     }

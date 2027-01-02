@@ -62,6 +62,13 @@ object Limits {
     /** Any other GPU (the PowerVR of the Tensor G5, the Maleoon) draws through Android's own driver, which has to know Vulkan 1.2; what Android says of itself decides, as every phone has some Vulkan driver. */
     fun gpu(c: Context): Boolean = direct || maleoon || c.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_VULKAN_HARDWARE_VERSION, VULKAN_1_2)
     private const val VULKAN_1_2 = 1 shl 22 or (2 shl 12)
+    /** HarmonyOS phone firmwares (Pura / Mate) require ARMv8.1 atomics and ARMv8.3 lrcpc; tablet and PC firmwares run on ARMv8.0. */
+    val cpuPhoneGood: Boolean = try {
+        val sets = java.io.File("/proc/cpuinfo").readLines()
+            .filter { it.startsWith("Features") }
+            .mapNotNull { it.substringAfter(':', "").trim().split(Regex("\\s+")).filter(String::isNotEmpty).toSet().takeIf(Set<String>::isNotEmpty) }
+        sets.isEmpty() || sets.reduce { a, b -> a intersect b }.let { "atomics" in it && "lrcpc" in it }
+    } catch (_: Exception) { true }
     val kernel: String = android.system.Os.uname().release
     /** Linux 4.19: the runtime puts programs at fixed places with MAP_FIXED_NOREPLACE (4.17), and learns of a dead process by pidfd_open, which Qualcomm's 4.19 has. */
     val kernelGood = kernel.split('.', '-').mapNotNull { it.toIntOrNull() }.let { it.size > 1 && (it[0] > 4 || it[0] == 4 && it[1] >= 19) }

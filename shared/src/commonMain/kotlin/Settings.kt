@@ -39,11 +39,13 @@ class Settings(text: String = "") {
         /** The folder whose system files this device uses; empty: its own. */
         const val BASE = "base"
         const val AWAKE = "screen.awake"; const val CAMERA = "camera.on"; const val MIC = "mic.on"; const val LOOK = "camera.look"; const val STRENGTH = "camera.strength"
-        const val SIZE = "pc.size"; const val FULL = "pc.full"; const val VOLUME = "volume.keys"; const val OVERLAY = "overlay"; const val ZONE = "zone"
+        const val SIZE = "pc.size"; const val FULL = "pc.full"; const val EXTERNAL = "pc.external"; const val VOLUME = "volume.keys"; const val OVERLAY = "overlay"; const val ZONE = "zone"
         /** How rich HarmonyOS draws glass: 0 all of it, 1 less, 2 the least, "firmware" what this model has of itself. */
         const val GLASS = "glass"
         /** HarmonyOS' notifications appear among Android's. */
         const val NOTES = "notes"
+        /** What is copied in HarmonyOS can be pasted in Android, and the other way round. */
+        const val CLIP = "clip"
         /** Phone display cutout passed to HarmonyOS: "auto" (follow phone), "center" (centered punch-hole), "none". */
         const val CUTOUT = "screen.cutout"
         /** How large things are on a phone: "small", "normal", "large" (Panel.phoneDpi). */
@@ -82,8 +84,8 @@ class Settings(text: String = "") {
 
         val DEFAULTS = mapOf(
             UNITS to "normal",
-            KIND to "phone", AWAKE to "1", CAMERA to "1", MIC to "1", LOOK to "natural", STRENGTH to "100", SIZE to "auto", FULL to "1", VOLUME to "1",
-            OVERLAY to "0", PIP to "0", GLASS to "0", CUTOUT to "auto", HDR to "0", WEB to "auto", NOTES to "1", JOURNAL to "0", KEEP_SIG to "0", NET to "auto", AUTOSTART to "0", MENU to "swipe", CHECK to "1", KEEP_ZIP to "0", BG_RUN to "1", BG_AUDIO to "1",
+            KIND to "phone", AWAKE to "1", CAMERA to "1", MIC to "1", LOOK to "natural", STRENGTH to "100", SIZE to "auto", FULL to "1", EXTERNAL to "1", VOLUME to "1",
+            OVERLAY to "0", PIP to "0", GLASS to "0", CUTOUT to "auto", HDR to "0", WEB to "auto", NOTES to "1", CLIP to "1", JOURNAL to "0", KEEP_SIG to "0", NET to "auto", AUTOSTART to "0", MENU to "swipe", CHECK to "1", KEEP_ZIP to "0", BG_RUN to "1", BG_AUDIO to "1",
         )
     }
 }

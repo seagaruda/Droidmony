@@ -6,7 +6,7 @@ The Mate 60, Pura 70, Mate X5 and their successors have a GPU of HUAWEI's own, t
 
 | Phone | Android's GPU driver | By | What works |
 |---|---|---|---|
-| ALN-AL10 (Mate 60 Pro series), Kirin 9000S, Maleoon 910, HarmonyOS 4.2, kernel 5.10.43 | Vulkan 1.2.231 | [seagaruda](https://github.com/seagaruda) | HarmonyOS 7.0.0.130 (Pura 70 Pro+): start, home screen, videos on the web, camera |
+| ALN-AL10 (Mate 60 Pro series), Kirin 9000S, Maleoon 910, HarmonyOS 4.2, kernel 5.10.43 | Vulkan 1.2.231 | [seagaruda](https://github.com/seagaruda) | HarmonyOS 7.0.0.130 (Pura 70 Pro+): start, home screen, web pages, videos, camera |
 
 No other phone has been tried, and nobody has measured how fast it draws. Much of it was written from what the driver of another Mate 60 Pro says of itself (1005.78, Vulkan 1.2.309) and tried on a computer, with a software driver that was given the same extensions and nothing else.
 
@@ -56,15 +56,12 @@ Droidmony's exported logs have it all. `gpu.log` is new, and is written even whe
 | `buffer 1260x2720, Android's format 1 ...: imported (0)` | a buffer of HarmonyOS' has reached the driver; `NOT imported (-1000072003)`: the driver does not take it |
 | `draws for com.huawei.hmos.browser (8129)` | the program of HarmonyOS' that this worker (`vk` and its number) draws for |
 | `first picture: 1 layers` | HarmonyOS' picture is on its way to the panel |
-| `look 57, layer 0 of 2: ...: ffffffff ...` | one layer lies under another (a web page, a film), and this is what each of them holds at 24 places of the screen, four across and six down: red, green, blue, alpha. Where a page is black, either its own layer is (`000000ff`), or the one over it has no hole there (an alpha that is not `00`) |
 | `linear image ... which does NOT fit` | a video picture will be skewed, or show a margin or a green stripe |
 | `shader NOT taken`, `graphics pipeline NOT made` | the driver's compiler does not know what the shader asks for; the numbers are SPIR-V's capabilities. The first three pipelines are written down, too (lines `spv ...`) |
 | `the corners of a geometry or tessellation shader are gathered in a block` | a shader was rewritten before the compiler got it |
 | `the phone's shader compiler ended with signal 11 at a graphics pipeline` | and the program went on; what this pipeline draws is missing. The lines `spv ...` after it are the shaders |
 | `entry unavailable vkCmd...` | the driver has no such command. It was left out, and something may be missing in the picture |
 | `worker ... ended by signal 11` | the driver crashed |
-
-With the parameter `msh.layers` set to `0` (the container's page, its parameters; it counts at once) render_service puts the layers together itself. If a black page appears then, it was lost on the way from its layer to the panel, and not while it was drawn.
 
 `/data/log/mesa.log` in the container (in the exported logs, too) says why a program of HarmonyOS' could not use the GPU.
 

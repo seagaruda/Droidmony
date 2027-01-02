@@ -68,6 +68,7 @@ fun askWifi(h: Home?) = h?.ask(Manifest.permission.ACCESS_FINE_LOCATION, Manifes
                 line(R.drawable.ic_storage, l.t(R.string.free_space), l.t(R.string.needs, Meter.size(l.free), Meter.size(room))) { State(much) }
             }
             if (!hasGpu) Notice(R.drawable.ic_error, t(R.string.only_adreno_and_mali_are_supported), true)
+            if (!Limits.cpuPhoneGood) Notice(R.drawable.ic_warning, t(R.string.cpu_phone_firmware_unsupported), false)
             if (!Limits.kernelGood) Notice(R.drawable.ic_error, t(R.string.linux_4_19_or_newer), true)
             if (!ramOk) Notice(R.drawable.ic_error, t(R.string.memory_too_low), true)
             else if (!ramGood) Notice(R.drawable.ic_warning, t(R.string.memory_tight), false)
@@ -79,7 +80,7 @@ fun askWifi(h: Home?) = h?.ask(Manifest.permission.ACCESS_FINE_LOCATION, Manifes
         "allow" -> Question(R.drawable.ic_notifications, t(R.string.what_droidmony_may_use), t(R.string.all_of_it_can_be)) { Group {
             tap(R.drawable.ic_notifications, l.t(R.string.notifications), l.t(R.string.progress_of_a_download_and), end = { Mark(v.note) }) { askNotes(home) }
             tap(R.drawable.ic_camera, l.t(R.string.camera_and_microphone), l.t(R.string.for_the_apps_inside_harmonyos), end = { Mark(v.media) }) { askMedia(home) }
-            tap(R.drawable.ic_wifi, l.t(R.string.location), l.t(R.string.only_for_the_name_of), end = { Mark(v.wifi) }) { askWifi(home) } } }
+            tap(R.drawable.ic_location, l.t(R.string.location), l.t(R.string.what_location_is_for), end = { Mark(v.wifi) }) { askWifi(home) } } }
         "swipe" -> PracticePage(practice, tried, way) { Store.app(c, Settings.MENU, it); way = it; tried = false }
         else -> { val all = v.battery && v.processes; Question(if (all) R.drawable.ic_check_circle else R.drawable.ic_warning, if (all) t(R.string.all_is_ready) else t(R.string.a_limit_is_still_on), if (all) t(R.string.next_comes_a_container_one) else t(R.string.android_can_stop_harmonyos_while)) { Group {
             tap(R.drawable.ic_battery_full, l.t(R.string.battery_limit), if (v.battery) l.t(R.string.no_limit) else l.t(R.string.limited), end = { State(v.battery) }) { step = steps.indexOf("battery") }

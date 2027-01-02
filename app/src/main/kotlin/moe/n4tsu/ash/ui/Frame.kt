@@ -16,7 +16,6 @@ import androidx.compose.ui.unit.*
 private val black = Color(0xff0b0b0d)
 private val metal = listOf(Color(0xfff4f5f7), Color(0xffa9adb5), Color(0xffdfe1e6), Color(0xff8f939c))
 private val space = listOf(Color(0xffb9bdc6), Color(0xff6b7079), Color(0xff9da2ac), Color(0xff51555e))
-private val gold = listOf(Color(0xfff7e6cd), Color(0xffb58f62), Color(0xffe9cda5), Color(0xff94714a))
 
 /** Which body a container has. */
 enum class Form { HAND, FOLD, TABLET, EDGE, DESK, LAPTOP }
@@ -76,10 +75,10 @@ private fun slab(l: Float, t: Float, r: Float, b: Float, c: Float) = Path().appl
     Turned(DpSize(short + key, long), ratio > 1, i, { z, d -> with(d) { val e = (rim + edge).toPx(); val r = CornerRadius(round(z) - e * .75f); val l = CornerRadius(maxOf(left(z) - e * .75f, round(z) * .3f)); RoundRect(Rect(e + spine.toPx(), e, z.width - key.toPx() - e, z.height - e), l, r, r, l) } }, { z ->
         val k = key.toPx(); val w = z.width - k; val h = z.height; val m = rim.toPx(); val s = spine.toPx(); val r = round(z); val l = left(z)
         fun slab(x: Float, y: Float) = Path().apply { addRoundRect(RoundRect(Rect(x, y, w - y, h - y), CornerRadius(maxOf(l - y, .5f)), CornerRadius(r - y), CornerRadius(r - y), CornerRadius(maxOf(l - y, .5f)))) }
-        for ((from, len) in listOf(.264f to .1276f, .436f to .083f)) drawRoundRect(Brush.verticalGradient(listOf(gold[1], gold[3]), h * from, h * (from + len)), Offset(w - k * .75f, h * from), Size(k * 1.75f, h * len), CornerRadius(k * .7f))
-        ring(slab(0f, 0f), slab(s + m, m), Brush.linearGradient(gold, Offset.Zero, Offset(w, h)))
-        if (open < 1) { drawRoundRect(Brush.horizontalGradient(listOf(gold[3], gold[0], gold[1], gold[3]), 0f, s + m), Offset(0f, h * .006f), Size(s + m, h * .988f), CornerRadius(l), alpha = 1 - open) }
-        if (open > 0) for (y in listOf(0f, h - m)) drawRect(gold[3], Offset(w / 2 - m * 1.5f, y), Size(m * 3, m), alpha = open) }) { z ->
+        for ((from, len) in listOf(.264f to .1276f, .436f to .083f)) drawRoundRect(Brush.verticalGradient(listOf(metal[1], metal[3]), h * from, h * (from + len)), Offset(w - k * .75f, h * from), Size(k * 1.75f, h * len), CornerRadius(k * .7f))
+        ring(slab(0f, 0f), slab(s + m, m), Brush.linearGradient(metal, Offset.Zero, Offset(w, h)))
+        if (open < 1) { drawRoundRect(Brush.horizontalGradient(listOf(metal[3], metal[0], metal[1], metal[3]), 0f, s + m), Offset(0f, h * .006f), Size(s + m, h * .988f), CornerRadius(l), alpha = 1 - open) }
+        if (open > 0) for (y in listOf(0f, h - m)) drawRect(metal[3], Offset(w / 2 - m * 1.5f, y), Size(m * 3, m), alpha = open) }) { z ->
         val e = (rim + edge).toPx(); val s = spine.toPx(); val w = z.width - key.toPx(); val x0 = e + s; val x1 = w - e
         if (open > 0) { val c = (x0 + x1) / 2; val b = (x1 - x0) * .055f; clipRect(x0, e, x1, z.height - e) { drawRect(Brush.horizontalGradient(0f to Color.Transparent, .35f to Color.Black.copy(alpha = .14f * open), .5f to Color.White.copy(alpha = .06f * open), .65f to Color.Black.copy(alpha = .10f * open), 1f to Color.Transparent, startX = c - b, endX = c + b), Offset(c - b, e), Size(b * 2, z.height - 2 * e)) } }
         val hole = Offset((x0 + x1) / 2 + (x1 - x0) * .425f * open, e + z.height * .0235f); val c = 1.1.dp.toPx(); drawCircle(black, c, hole); drawCircle(Color(0xff26324a), c * .42f, hole) } }

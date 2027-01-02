@@ -30,6 +30,7 @@
     <!-- %1$s: free space, like 20 GB; %2$s: space that is needed -->
     <string name="needs">%1$s · needs %2$s</string>
     <string name="only_adreno_and_mali_are_supported">HarmonyOS requires Adreno (Snapdragon), Mali-G76 (Kirin 990), newer Mali or Immortalis GPUs (from Mali-G310, G610 and G710 on), or a Vulkan 1.2+ GPU (such as Pixel 10 PowerVR).</string>
+    <string name="cpu_phone_firmware_unsupported">This processor lacks ARMv8.1/8.3 instructions (atomics and lrcpc). Phone firmwares (Pura, Mate) will not start, while tablet or PC firmwares such as MatePad Air may still run.</string>
     <string name="linux_4_19_or_newer">Linux 4.19 or newer is needed.</string>
     <string name="not_enough_memory">Not enough memory</string>
     <string name="memory_too_low">At least 6 GB of RAM is needed. On phones with less memory, Android closes Droidmony while HarmonyOS is starting.</string>
@@ -53,7 +54,7 @@
     <string name="camera_and_microphone">Camera and microphone</string>
     <string name="for_the_apps_inside_harmonyos">For the apps inside HarmonyOS</string>
     <string name="location">Location</string>
-    <string name="only_for_the_name_of">Only for the name of the Wi-Fi, which Android tells no app without</string>
+    <string name="what_location_is_for">For your position in HarmonyOS, and to show the Wi-Fi\'s name and the networks nearby</string>
     <string name="all_is_ready">All is ready</string>
     <string name="a_limit_is_still_on">A limit is still on</string>
     <string name="next_comes_a_container_one">Next comes a container: one HarmonyOS of its own.</string>
@@ -179,8 +180,12 @@
     <string name="choose_its_zip_file">Choose its zip file</string>
     <string name="from_a_container">From a container</string>
     <string name="shares_its_system_or_copies">Shares its system, or copies all of it</string>
-    <string name="which_harmonyos">Which HarmonyOS?</string>
-    <string name="a_phones_fits_this_screen">A phone\'s fits this screen; a computer\'s has a desktop with windows.</string>
+    <string name="select_firmware">Select firmware</string>
+    <string name="phones">Phones</string>
+    <string name="tablets">Tablets</string>
+    <string name="computers">Computers</string>
+    <string name="fold_about">Folds: try both the inner and the outer screen</string>
+    <string name="edge_about">Both tablet mode and PC mode can be used</string>
     <string name="another_address">Another address</string>
     <string name="a_full_package_on_a">A full package on a HUAWEI server</string>
     <string name="only_addresses_of_huaweis_servers">Only addresses of HUAWEI\'s servers (dbankcdn.com, hicloud.com, huawei.com)</string>
@@ -482,6 +487,9 @@
     <string name="saved_most_files_are_read">Saved; most files are read at the next start.</string>
     <string name="save">Save</string>
     <string name="save_to_android">Save to Android</string>
+    <string name="save_empty_file">Save an empty file?</string>
+    <string name="empty_file_note">This file is 0 B. If it is still being written, wait and try again.</string>
+    <string name="export_incomplete">Could not verify the saved file. It may be incomplete.</string>
     <string name="back_to_the_original">Back to the original</string>
     <string name="restored">Restored</string>
     <!-- %1$s: name of the container -->
@@ -675,10 +683,9 @@
     <string name="background_audio">Background playback</string>
     <string name="background_audio_note">Keep playing HarmonyOS sound while Droidmony is in the background</string>
     <string name="androids_permissions">Android\'s permissions</string>
-    <string name="location_is_only_for_the">Location is only for the name of the Wi-Fi network: Android tells it to no app without.</string>
+    <string name="what_location_is_for_long">Location gives HarmonyOS\' apps your position, and shows HarmonyOS the name of the Wi-Fi and the networks nearby. Without this permission Android tells an app neither.</string>
     <string name="limited_harmonyos_can_stop_with">Limited: HarmonyOS can stop with the screen off</string>
     <string name="limited_harmonyos_can_end_halfway">Limited: HarmonyOS can end halfway</string>
-    <string name="name_of_the_wi_fi">Name of the Wi-Fi</string>
     <string name="shizuku" translatable="false">Shizuku</string>
     <string name="shizuku_not_installed">Not installed</string>
     <string name="shizuku_not_running">Not running</string>
@@ -820,4 +827,14 @@
     <string name="sync_hotspot_config">Sync hotspot settings both ways</string>
     <string name="sync_hotspot_config_note">Changing the name, password or band here also changes the Android hotspot. A restart disconnects clients. Android takes priority on startup and if both sides change. HarmonyOS can show and keep the password even after sync is off.</string>
     <string name="sync_hotspot_note">Allow this container to control the Android hotspot and see connected devices’ names, IP addresses and MAC addresses when available. Android keeps its hotspot settings. Turning it off disconnects clients.</string>
+    <string name="external_display">External display</string>
+    <string name="external_display_shows_second">While one is connected, HarmonyOS shows its second screen there</string>
+    <string name="the_screen_did_not_turn">The screen did not turn on its side. Rotate the device to landscape or enable auto-rotate, then try again.</string>
+    <string name="shared_clipboard">Shared clipboard</string>
+    <string name="shared_clipboard_note">Text copied in HarmonyOS can be pasted in Android, and the other way round</string>
+    <string name="calls">Calls</string>
+    <string name="incoming_call">Incoming call</string>
+    <string name="incoming_video_call">Incoming video call</string>
+    <string name="answer_call">Answer</string>
+    <string name="decline_call">Decline</string>
 </resources>

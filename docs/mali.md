@@ -33,7 +33,7 @@ These GPUs take their work the same way as the G925 (a "command stream frontend"
 | Mali GPU | Chips | Phones and tablets, for example |
 |---|---|---|
 | G1-Ultra*, G1-Premium, G1-Pro | Dimensity 9500 | vivo X300, OPPO Find X9 |
-| G925*, G725, G625 | Dimensity 9400, 9400+ | vivo X200, OPPO Find X8, Galaxy Tab S11 |
+| G925*, G725, G625 | Dimensity 9400, 9400+; Xiaomi XRING O1 | vivo X200, OPPO Find X8, Galaxy Tab S11; XRING O1 devices use the same Immortalis-G925 CSF family |
 | G720*, G620 | Dimensity 9300, 9300+, 8400 | Xiaomi 14T Pro, vivo X100, POCO X7 Pro, Galaxy Tab S10+ |
 | G715*, G615* | Dimensity 9200, 9200+, 8300, 7300; Tensor G3, G4 | Xiaomi 13T Pro, Xiaomi 14T, POCO X6 Pro, Pixel 8, Pixel 9 |
 | G710*, G610 | Dimensity 9000, 8000, 8100, 8200, 7200; Tensor G2 | Xiaomi 13T, Redmi Note 13 Pro+, Pixel 7 |
@@ -43,12 +43,13 @@ These GPUs take their work the same way as the G925 (a "command stream frontend"
 
 Older Bifrost GPUs take their work through a job manager instead of a command stream frontend. Droidmony has a fence path for them too: two small software jobs wait on a byte in shared memory and turn that wait into a real `sync_file`, and `KBASE_IOCTL_SOFT_EVENT_UPDATE` wakes it when Android has displayed the frame (`drivers/kbase.h`). This needs kbase uAPI 11.x; `tests/kbase.cc` passes on the Honor 30 Pro.
 
-For Job Manager GPUs such as the Mali-G76 in Kirin 990, Droidmony bundles `vulkan.mali.jm.so` (built by [`drivers/mali/kirin.sh`](../drivers/mali/kirin.sh) and selected automatically at runtime) with [soulexit's PanVK patches](https://github.com/soulexit/panvk-kirin990) and `drivers/mali/kirin990.patch` (72-byte job atoms, intra-batch varying fix, 2x→4x MSAA promotion on `arch < 12`, JM fence export via ioctl 24, default `PANVK_OVERLAP`, and hiding `VK_KHR_swapchain_maintenance1` while the rotation crash is not root-caused). See [Kirin 990 notes](kirin990.md) for build and test details.
+For Job Manager GPUs such as the Mali-G76 in Kirin 990 and Valhall v9 GPUs in Kirin 9000 / 985, Droidmony bundles `vulkan.mali.jm.so` (built by [`drivers/mali/kirin.sh`](../drivers/mali/kirin.sh) and selected automatically at runtime) with [soulexit's PanVK patches](https://github.com/soulexit/panvk-kirin990) and `drivers/mali/kirin990.patch` (72-byte job atoms, intra-batch varying fix, 2x→4x MSAA promotion on `arch < 12`, JM fence export via ioctl 24, default `PANVK_OVERLAP`, hiding `VK_KHR_swapchain_maintenance1` while the rotation crash is not root-caused, and the Valhall v9 `VA_FLOW_WAIT` / ROAA fix from #324 for vector and icon speckling). See [Kirin 990 notes](kirin990.md) for build and test details.
 
 | Mali GPU | Chips | Notes |
 |---|---|---|
 | G76 MP16 | Kirin 990 4G/5G | Honor 30 Pro (EBG-AN00) and Huawei Mate 30 5G (TAS-AN00) reach the home screen and run apps on HarmonyOS 4.2 / Android 12 / kernel 5.10.43 / kbase 11.38 (HarmonyOS 4.2 upgrades Kirin 990 to Linux 5.10; EMUI's older Linux 4.14 kernel is not supported). P40 and other Kirin 990 phones run the same GPU and kbase family and are likely to work, but have not been tested with Droidmony. |
-| G78, G77, G68, G57, G72, G71, G52, G51, G31 | Pixel 6, Galaxy S21 (Exynos), Helio G99 and many cheaper phones | PanVK knows them and the job-manager fences may work on kernels with the same ioctls, but Droidmony has not been tested on them. Some are slow for HarmonyOS' glass effects. |
+| G78, G77 | Kirin 9000, Kirin 985 (Valhall v9 JM) | #324 fixed the speckled rendering of vector icons, clocks, and the HarmonyOS logo on Mali-G78 MC24 (Mate 40 Pro+, HarmonyOS 4.2 / kbase JM 11.38) by replacing `VA_FLOW_WAIT_RESOURCE` with `VA_FLOW_WAIT` on `PAN_ARCH < 10` and completing the v9 ROAA/EarlyZS draw path. |
+| G68, G57, G72, G71, G52, G51, G31 | Pixel 6, Galaxy S21 (Exynos), Helio G99 / G100 Ultra (`MT6789`) and many cheaper phones | Not officially supported; performance is often too slow for HarmonyOS' glass effects. On `MT6789` / `Mali-G57 MC2`, a Redmi Note 15 4G (Helio G100 Ultra, Android 17, Linux 6.12, #339) reported reaching the home screen with v0.3.0, while a Redmi Note 14 4G (Helio G99, #442) hit repeated `THREAD_BLOCK_6S` stalls during setup. |
 
 The same model can be sold with different chips: look at the chip, not only at the name. Phones with little memory or a small GPU (7200, 7300) may start and still be too slow to use.
 
@@ -60,6 +61,7 @@ What decides beside the GPU: Android 12, Linux 4.19 or newer, 13 GB of free stor
 
 | Mali | Why |
 |---|---|
+| Mali-G2-Ultra NX (arch v15, Xiaomi XRING O3) | Newer than the architectures supported by the bundled PanVK (up to v14); `render_service` crashes with unknown `gpu_id` (`0xf0000103`, #177, #424) |
 | G510 | Not in the driver's table of models |
 | T series | Too old: no Vulkan driver for them |
 

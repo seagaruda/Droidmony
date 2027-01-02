@@ -24,6 +24,7 @@
     <string name="free_space">可用空間</string>
     <string name="needs">%1$s（需要：至少 %2$s）</string>
     <string name="only_adreno_and_mali_are_supported">需要 Adreno（Snapdragon）、Mali-G76（麒麟 990）、Mali-G310/G610/G710 及更新的 Mali 或 Immortalis，或支援 Vulkan 1.2+ 的 GPU（如 Pixel 10 PowerVR）才能顯示 HarmonyOS 的畫面。</string>
+    <string name="cpu_phone_firmware_unsupported">此處理器缺少 ARMv8.1/8.3 指令（atomics 與 lrcpc），手機韌體（Pura、Mate）無法啟動；但 MatePad Air 等平板或電腦韌體仍可嘗試執行。</string>
     <string name="linux_4_19_or_newer">需要 4.19 或更新版本的核心。</string>
     <string name="not_enough_memory">記憶體不足</string>
     <string name="memory_too_low">至少需要 6 GB 記憶體。記憶體低於此容量的裝置在啟動 HarmonyOS 時會被 Android 強制結束。</string>
@@ -46,7 +47,7 @@
     <string name="camera_and_microphone">相機與麥克風</string>
     <string name="for_the_apps_inside_harmonyos">供 HarmonyOS 內的應用程式拍照與錄音</string>
     <string name="location">位置</string>
-    <string name="only_for_the_name_of">僅用於取得 Wi-Fi 名稱</string>
+    <string name="what_location_is_for">用於在 HarmonyOS 中使用目前位置，並顯示 Wi-Fi 名稱和附近的 Wi-Fi</string>
     <string name="all_is_ready">準備就緒</string>
     <string name="a_limit_is_still_on">仍有限制未解除</string>
     <string name="next_comes_a_container_one">接下來建立一個用來安裝 HarmonyOS 的容器吧。</string>
@@ -161,8 +162,12 @@
     <string name="choose_its_zip_file">選擇已下載的 zip 檔案</string>
     <string name="from_a_container">現有容器</string>
     <string name="shares_its_system_or_copies">共用系統，或完整複製</string>
-    <string name="which_harmonyos">選擇機型</string>
-    <string name="a_phones_fits_this_screen">Pura 為直向，MateBook 為橫向。</string>
+    <string name="select_firmware">選擇韌體</string>
+    <string name="phones">手機</string>
+    <string name="tablets">平板</string>
+    <string name="computers">電腦</string>
+    <string name="fold_about">摺疊螢幕，內螢幕和外螢幕都可以體驗</string>
+    <string name="edge_about">平板模式和電腦模式都可以使用</string>
     <string name="another_address">使用其他網址</string>
     <string name="a_full_package_on_a">HUAWEI 伺服器上的完整軟體包</string>
     <string name="only_addresses_of_huaweis_servers">僅可使用 HUAWEI 伺服器的網址（dbankcdn.com、hicloud.com、huawei.com）</string>
@@ -442,6 +447,9 @@
     <string name="saved_most_files_are_read">已儲存。大多數檔案會在下次啟動時生效。</string>
     <string name="save">儲存</string>
     <string name="save_to_android">匯出至 Android</string>
+    <string name="save_empty_file">要匯出空白檔案嗎？</string>
+    <string name="empty_file_note">此檔案為 0 B。若仍在寫入，請稍後再試。</string>
+    <string name="export_incomplete">無法確認檔案已完整匯出，請檢查目標檔案。</string>
     <string name="back_to_the_original">還原原始檔案</string>
     <string name="restored">已還原</string>
     <string name="shared_with_another_container_saving">此檔案與其他容器共用。儲存後，「%1$s」將使用自己的副本。</string>
@@ -619,10 +627,9 @@
     <string name="background_audio">允許背景播放</string>
     <string name="background_audio_note">應用程式退至背景時繼續播放 HarmonyOS 聲音</string>
     <string name="androids_permissions">Android 權限</string>
-    <string name="location_is_only_for_the">位置權限僅用於取得 Wi-Fi 名稱。依照 Android 的規定，沒有此權限就無法取得。</string>
+    <string name="what_location_is_for_long">位置權限用於向 HarmonyOS 的應用程式提供目前位置，並在 HarmonyOS 中顯示 Wi-Fi 名稱和附近的 Wi-Fi。依照 Android 的規定，沒有此權限，兩者都無法取得。</string>
     <string name="limited_harmonyos_can_stop_with">受到限制。關閉螢幕後，HarmonyOS 可能會停止</string>
     <string name="limited_harmonyos_can_end_halfway">受到限制。HarmonyOS 可能會中途結束</string>
-    <string name="name_of_the_wi_fi">Wi-Fi 名稱</string>
     <string name="shizuku_not_installed">未安裝</string>
     <string name="shizuku_not_running">未執行</string>
     <string name="all_in_androids_settings">在 Android 設定中檢視</string>
@@ -749,4 +756,13 @@
     <string name="sync_hotspot_config">雙向同步熱點設定</string>
     <string name="sync_hotspot_config_note">在鴻蒙中修改名稱、密碼或頻段也會變更 Android 熱點。熱點重新啟動會中斷已連線裝置的連線。啟動時或兩邊同時修改時以 Android 為準。鴻蒙可顯示並儲存密碼，關閉同步後仍會保留。</string>
     <string name="sync_hotspot_note">允許此容器開關 Android 的實際熱點，並在可用時查看已連線裝置的名稱、IP 位址和 MAC 位址。熱點設定沿用 Android 設定。關閉熱點將中斷已連線的裝置。</string>
+    <string name="external_display">外接顯示器</string>
+    <string name="external_display_shows_second">連接期間，在上面顯示HarmonyOS的第二個螢幕</string>
+    <string name="shared_clipboard">共用剪貼簿</string>
+    <string name="shared_clipboard_note">在HarmonyOS中複製的文字可以貼到Android，反之亦然</string>
+    <string name="calls">通話</string>
+    <string name="incoming_call">來電</string>
+    <string name="incoming_video_call">視訊來電</string>
+    <string name="answer_call">接聽</string>
+    <string name="decline_call">拒絕</string>
 </resources>

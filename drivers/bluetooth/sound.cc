@@ -17,25 +17,33 @@ static i64 ns(){ timespec t; clock_gettime(CLOCK_MONOTONIC,&t); return t.tv_sec*
 enum State:uint8_t { INVALID, IDLE, STARTING, STARTED }; enum Mixer:uint8_t { NONE, READY, NORMAL };
 static pthread_mutex_t m=PTHREAD_MUTEX_INITIALIZER; static Pcm pcm; static AudioSampleAttributesVdi at; static bool up=false,run=false; static i64 retry=0,clock_=0;
 struct Lock{ Lock(){ pthread_mutex_lock(&m); } ~Lock(){ pthread_mutex_unlock(&m); } };
-static bool stop(){ Lock l; if(pcm.fd>=0){ pcm.drop(); pcm.shut(); LOG(5,"stops"); } run=false; return true; }
+static bool stop(){ Lock l; if(pcm.fd>=0){ pcm.drop(); pcm.shut(); LOG(5,"stops"); } __atomic_store_n(&run,false,__ATOMIC_RELEASE); return true; }
 
 // Android's volume is the upper limit, HarmonyOS' a part of it
 static bool put(const u8*p,u32 frames){ static u8 o[7680]; const int b=bytes_of(at.format); const u32 most=sizeof o/pcm.fb; while(frames){ const i64 v=__atomic_load_n(&pcm.r->loud,__ATOMIC_RELAXED); if(v>=127)return pcm.write(p,frames); const u32 k=frames<most?frames:most,n=k*at.channelCount;
     for(u32 i=0;i<n;i++){ i32 x=0; memcpy((u8*)&x+4-b,p+i*b,b); x=(i32)(x*v/127); memcpy(o+i*b,(u8*)&x+4-b,b); } if(!pcm.write(o,k))return false; p+=k*pcm.fb; frames-=k; } return true; }
 
-EXPORT bool SetUp(){ up=true; return true; }
-EXPORT void TearDown(){ stop(); up=false; }
-EXPORT State GetState(){ return run?STARTED:up?IDLE:INVALID; }
+EXPORT bool SetUp(){ __atomic_store_n(&up,true,__ATOMIC_RELEASE); return true; }
+EXPORT void TearDown(){ stop(); __atomic_store_n(&up,false,__ATOMIC_RELEASE); }
+EXPORT State GetState(){ return __atomic_load_n(&run,__ATOMIC_ACQUIRE)?STARTED:__atomic_load_n(&up,__ATOMIC_ACQUIRE)?IDLE:INVALID; }
 EXPORT State GetRealState(){ return GetState(); }
-EXPORT Mixer GetRenderMixerState(){ return run?NORMAL:up?READY:NONE; }
-EXPORT bool StartPlaying(uint32_t rate,uint32_t channels,uint32_t format){ Lock l; if(run)return true; memset(&at,0,sizeof at); at.sampleRate=rate; at.channelCount=channels; at.format=(AudioFormatVdi)format; if(!rate||!channels||!bytes_of(at.format))return false;
-  bool ok=pcm.open_(at); LOG(5,"starts: %{public}u Hz, %{public}u channels, format %{public}u, %{public}d",rate,channels,format,ok); retry=ok?0:ns()+500000000; clock_=ns(); return run=true; }
+EXPORT Mixer GetRenderMixerState(){ return __atomic_load_n(&run,__ATOMIC_ACQUIRE)?NORMAL:__atomic_load_n(&up,__ATOMIC_ACQUIRE)?READY:NONE; }
+EXPORT bool StartPlaying(uint32_t rate,uint32_t channels,uint32_t format){ Lock l;
+  if(!rate||!channels||!bytes_of((AudioFormatVdi)format))return false;
+  if(__atomic_load_n(&run,__ATOMIC_ACQUIRE)){
+    if(rate==at.sampleRate&&channels==at.channelCount&&(AudioFormatVdi)format==at.format)return true;
+    if(pcm.fd>=0){ pcm.drop(); pcm.shut(); }
+  }
+  memset(&at,0,sizeof at); at.sampleRate=rate; at.channelCount=channels; at.format=(AudioFormatVdi)format;
+  bool ok=pcm.open_(at); LOG(5,"starts: %{public}u Hz, %{public}u channels, format %{public}u, %{public}d",rate,channels,format,ok); retry=ok?0:ns()+500000000; clock_=ns(); __atomic_store_n(&run,true,__ATOMIC_RELEASE); return true; }
 EXPORT bool SuspendPlaying(){ return stop(); }
 EXPORT bool StopPlaying(){ return stop(); }
 // Without Android's stream the time passes all the same, and it is opened anew every half second
-EXPORT size_t WriteFrame(const void*p,size_t n){ Lock l; if(!run||!p)return 0; u32 c=(u32)(n/(at.channelCount*bytes_of(at.format))); if(pcm.fd<0&&ns()>retry&&!pcm.open_(at))retry=ns()+500000000;
-  if(pcm.fd>=0&&put((const u8*)p,c))return n;
-  pcm.shut(); i64 t=ns(); if(retry<t)retry=t+500000000; if(clock_<t-200000000)clock_=t; clock_+=(i64)c*1000000000/at.sampleRate; timespec x={(time_t)(clock_/1000000000),(long)(clock_%1000000000)}; clock_nanosleep(CLOCK_MONOTONIC,TIMER_ABSTIME,&x,nullptr); return n; }
+EXPORT size_t WriteFrame(const void*p,size_t n){ if(!p)return 0; timespec x;
+  { Lock l; if(!__atomic_load_n(&run,__ATOMIC_ACQUIRE))return 0; int b=bytes_of(at.format); if(!b||!at.channelCount||!at.sampleRate)return 0; u32 c=(u32)(n/(at.channelCount*b)); if(pcm.fd<0&&ns()>retry&&!pcm.open_(at))retry=ns()+500000000;
+    if(pcm.fd>=0&&put((const u8*)p,c))return n;
+    pcm.shut(); i64 t=ns(); if(retry<t)retry=t+500000000; if(clock_<t-200000000)clock_=t; clock_+=(i64)c*1000000000/at.sampleRate; x={(time_t)(clock_/1000000000),(long)(clock_%1000000000)}; }
+  clock_nanosleep(CLOCK_MONOTONIC,TIMER_ABSTIME,&x,nullptr); return n; }
 EXPORT bool GetLatency(uint32_t&ms){ Lock l; ms=pcm.delay(); return true; }
 // No second way in shared memory, no microphone, no hearing aids
 #define NO(Kind,Get,What) EXPORT bool SetUp##Kind(){ return false; } EXPORT void TearDown##Kind(){} EXPORT State Get(){ return INVALID; } EXPORT bool Start##What(){ return false; } EXPORT bool Suspend##What(){ return false; } EXPORT bool Stop##What(){ return false; }

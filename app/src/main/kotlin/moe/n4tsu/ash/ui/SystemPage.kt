@@ -35,7 +35,8 @@ import java.io.File
                 }
                 val sizes = Panel.pcSizes(shortPx, ppi)
                 choice(outline(d.kind), t(R.string.size_of_the_desktop), listOf(sizes[0] to l.t(R.string.large_text), sizes[1] to l.t(R.string.usual), sizes[2] to l.t(R.string.wide), sizes[3] to l.t(R.string.widest)), Panel.pcChoice(shortPx, ppi, s[Settings.SIZE])) { set(Settings.SIZE, it) }
-                switch(R.drawable.ic_fullscreen, t(R.string.full_screen), t(R.string.also_beside_the_camera), s.on(Settings.FULL), set = yes(Settings.FULL)) }
+                switch(R.drawable.ic_fullscreen, t(R.string.full_screen), t(R.string.also_beside_the_camera), s.on(Settings.FULL), set = yes(Settings.FULL))
+                if (d.pc || droidmony.Mode.turns(original)) switch(R.drawable.ic_open_in_new, t(R.string.external_display), t(R.string.external_display_shows_second), s.on(Settings.EXTERNAL), set = yes(Settings.EXTERNAL)) }
             else { if (!Identity.folds(original)) choice(R.drawable.ic_open_in_full, t(R.string.display_size), listOf("small" to l.t(R.string.small), "normal" to l.t(R.string.usual), "large" to l.t(R.string.large)), s[Settings.UNITS]) { set(Settings.UNITS, it) }
                 choice(R.drawable.ic_phone_android, t(R.string.camera_cutout), listOf("auto" to l.t(R.string.cutout_auto), "center" to l.t(R.string.cutout_center), "none" to l.t(R.string.cutout_none)), s[Settings.CUTOUT]) { set(Settings.CUTOUT, it) } }
             choice(R.drawable.ic_layers, t(R.string.glass), listOf("0" to l.t(R.string.full), "1" to l.t(R.string.less), "2" to l.t(R.string.least), "firmware" to l.t(R.string.as_the_model)), s[Settings.GLASS]) { set(Settings.GLASS, it) }
@@ -48,7 +49,8 @@ import java.io.File
                 row { sh -> var v by remember { mutableFloatStateOf(s.number(Settings.STRENGTH, 100).toFloat()) }; SegmentedListItem(sh, colors = ListItemDefaults.segmentedColors(containerColor = MaterialTheme.colorScheme.surfaceBright), leadingContent = { Sign(R.drawable.ic_contrast) }, supportingContent = { Slider(v, { v = it }, onValueChangeFinished = { set(Settings.STRENGTH, "${v.toInt()}") }, valueRange = 0f..100f) }, trailingContent = { Text("${v.toInt()}%") }) { Text(t(R.string.strength)) } } }
             switch(R.drawable.ic_mic, t(R.string.microphone), null, s.on(Settings.MIC)) { set(Settings.MIC, if (it) "1" else "0"); if (it) home?.ask(Manifest.permission.RECORD_AUDIO) }
             switch(R.drawable.ic_volume_up, t(R.string.volume_keys_for_harmonyos), t(R.string.its_volume_is_its_own), s.on(Settings.VOLUME), set = yes(Settings.VOLUME))
-            switch(R.drawable.ic_notifications, t(R.string.notifications_on_android), t(R.string.notifications_on_android_note), s.on(Settings.NOTES)) { set(Settings.NOTES, if (it) "1" else "0"); if (it) askNotes(home) } }
+            switch(R.drawable.ic_notifications, t(R.string.notifications_on_android), t(R.string.notifications_on_android_note), s.on(Settings.NOTES)) { set(Settings.NOTES, if (it) "1" else "0"); if (it) askNotes(home) }
+            switch(R.drawable.ic_content_copy, t(R.string.shared_clipboard), t(R.string.shared_clipboard_note), s.on(Settings.CLIP), set = yes(Settings.CLIP)) }
         Group(t(R.string.time_system)) { tap(R.drawable.ic_schedule, t(R.string.time_zone), s[Settings.ZONE].ifEmpty { t(R.string.as_androids_system, java.util.TimeZone.getDefault().id) }) { zones = true } }
         Group(t(R.string.deeper)) {
             tap(R.drawable.ic_tune, t(R.string.parameters), "const.*, persist.* …") { open("para") }

@@ -29,6 +29,7 @@
     <!-- %1$s: free space, like 20 GB; %2$s: space that is needed -->
     <string name="needs">%1$s · cần %2$s</string>
     <string name="only_adreno_and_mali_are_supported">HarmonyOS cần GPU Adreno (Snapdragon), Mali-G76 (Kirin 990), các GPU Mali hoặc Immortalis đời mới (từ Mali-G310, G610 và G710 trở lên), hoặc GPU hỗ trợ Vulkan 1.2+ (như Pixel 10 PowerVR).</string>
+    <string name="cpu_phone_firmware_unsupported">Bộ xử lý này thiếu tập lệnh ARMv8.1/8.3 (atomics và lrcpc). Firmware điện thoại (Pura, Mate) sẽ không khởi động được, nhưng firmware máy tính bảng hoặc PC như MatePad Air vẫn có thể chạy.</string>
     <string name="linux_4_19_or_newer">Cần Linux 4.19 trở lên.</string>
     <string name="not_enough_memory">Không đủ RAM</string>
     <string name="memory_too_low">Cần ít nhất 6 GB RAM. Trên điện thoại có ít RAM hơn, Android sẽ đóng Droidmony khi HarmonyOS đang khởi động.</string>
@@ -52,7 +53,7 @@
     <string name="camera_and_microphone">Máy ảnh và micrô</string>
     <string name="for_the_apps_inside_harmonyos">Cho các ứng dụng trong HarmonyOS</string>
     <string name="location">Vị trí</string>
-    <string name="only_for_the_name_of">Chỉ để lấy tên Wi-Fi, vì thiếu quyền này Android không cho ứng dụng nào biết</string>
+    <string name="what_location_is_for">Để dùng vị trí của bạn trong HarmonyOS, và để hiện tên Wi-Fi cùng các mạng Wi-Fi ở gần</string>
     <string name="all_is_ready">Mọi thứ đã sẵn sàng</string>
     <string name="a_limit_is_still_on">Vẫn còn giới hạn đang bật</string>
     <string name="next_comes_a_container_one">Bước tiếp theo là tạo container: một HarmonyOS riêng biệt.</string>
@@ -176,8 +177,12 @@
     <string name="choose_its_zip_file">Chọn tệp zip của firmware</string>
     <string name="from_a_container">Từ một container</string>
     <string name="shares_its_system_or_copies">Dùng chung hệ thống hoặc sao chép toàn bộ</string>
-    <string name="which_harmonyos">Chọn HarmonyOS nào?</string>
-    <string name="a_phones_fits_this_screen">Bản điện thoại vừa với màn hình này; bản máy tính có màn hình nền và cửa sổ.</string>
+    <string name="select_firmware">Chọn firmware</string>
+    <string name="phones">Điện thoại</string>
+    <string name="tablets">Máy tính bảng</string>
+    <string name="computers">Máy tính</string>
+    <string name="fold_about">Màn hình gập, trải nghiệm được cả màn hình trong lẫn màn hình ngoài</string>
+    <string name="edge_about">Dùng được cả chế độ máy tính bảng lẫn chế độ PC</string>
     <string name="another_address">Địa chỉ khác</string>
     <string name="a_full_package_on_a">Gói đầy đủ trên máy chủ HUAWEI</string>
     <string name="only_addresses_of_huaweis_servers">Chỉ nhận địa chỉ máy chủ của HUAWEI (dbankcdn.com, hicloud.com, huawei.com)</string>
@@ -638,10 +643,9 @@
     <string name="button">Nút</string>
     <string name="both">Cả hai</string>
     <string name="androids_permissions">Quyền của Android</string>
-    <string name="location_is_only_for_the">Quyền vị trí chỉ để lấy tên mạng Wi-Fi: thiếu quyền này, Android không cho ứng dụng nào biết.</string>
+    <string name="what_location_is_for_long">Quyền vị trí dùng để cung cấp vị trí của bạn cho ứng dụng trong HarmonyOS, và để hiện tên Wi-Fi cùng các mạng Wi-Fi ở gần trong HarmonyOS. Thiếu quyền này, Android không cho ứng dụng biết cả hai.</string>
     <string name="limited_harmonyos_can_stop_with">Bị giới hạn: HarmonyOS có thể dừng khi tắt màn hình</string>
     <string name="limited_harmonyos_can_end_halfway">Bị giới hạn: HarmonyOS có thể bị tắt giữa chừng</string>
-    <string name="name_of_the_wi_fi">Tên Wi-Fi</string>
     <string name="shizuku_not_installed">Chưa cài đặt</string>
     <string name="shizuku_not_running">Chưa chạy</string>
     <string name="all_in_androids_settings">Tất cả trong Cài đặt Android</string>
@@ -782,4 +786,13 @@
     <string name="preload_which_note">Ứng dụng của các hãng khác có sẵn trên thiết bị HUAWEI. Bạn có thể tiếp tục mà không chọn ứng dụng nào.</string>
     <string name="preload_first">Sau khi HarmonyOS khởi động xong lần đầu, Droidmony tải các ứng dụng đã chọn từ máy chủ của HUAWEI rồi cài đặt. Khi dùng dữ liệu di động, Droidmony chờ đến khi có Wi-Fi.</string>
     <string name="preload_waiting">Còn %1$s ứng dụng đã chọn chưa được cài. Chúng sẽ được cài khi HarmonyOS đang chạy và điện thoại có Wi-Fi.</string>
+    <string name="external_display">Màn hình ngoài</string>
+    <string name="external_display_shows_second">Khi được kết nối, HarmonyOS hiển thị màn hình thứ hai của nó ở đó</string>
+    <string name="shared_clipboard">Bảng nhớ tạm dùng chung</string>
+    <string name="shared_clipboard_note">Văn bản sao chép trong HarmonyOS có thể dán trong Android và ngược lại</string>
+    <string name="calls">Cuộc gọi</string>
+    <string name="incoming_call">Cuộc gọi đến</string>
+    <string name="incoming_video_call">Cuộc gọi video đến</string>
+    <string name="answer_call">Trả lời</string>
+    <string name="decline_call">Từ chối</string>
 </resources>

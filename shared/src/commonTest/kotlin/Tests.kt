@@ -6,6 +6,12 @@ import kotlin.test.*
 
 class Tests {
 
+    @Test fun jsonNumbers() {
+        for (good in listOf("0", "-0", "42", "-12", "3.14", "0.0", "-0.5", "1e3", "1E-2", "6.02e23", "-1.5e+10")) assertEquals(Num(good), Json.parse(good))
+        for (bad in listOf("01", "+1", ".5", "1.", "1e", "1e+", "--1", "1abc", "truex", "NaN", "Infinity", "-", "1..2", "0x10")) assertFailsWith<IllegalArgumentException>(bad) { Json.parse(bad) }
+        assertEquals(mapOf("a" to Num("1.5"), "b" to true, "c" to null), Json.parse("{\"a\":1.5,\"b\":true,\"c\":null}"))
+    }
+
     @Test fun graphics() {
         assertEquals(mapOf("PANVK_KBASE_TILER_IR" to "0"), Graphics.environment("Tensor G3", true) { error("not an Adreno") })
         assertTrue(Graphics.environment("Tensor G3", false) { -1 }.isEmpty())
@@ -206,6 +212,7 @@ class Tests {
     @Test fun corners() { val r = "const.product.real_device_radius"; assertEquals("36.8", Panel.corner(147, 640)); assertEquals("", Panel.corner(0, 640))
         assertEquals("$r=36.8\n", Identity.first("$r=44.4\n", Settings(), corner = "36.8")); assertEquals("$r=20\n", Identity.first("$r=44.4\n", Settings(), listOf(r to "20"), corner = "36.8"))
         for (x in listOf("$r=26.25,23.1\n", "")) assertEquals("", Identity.first(x, Settings(), corner = "36.8")); assertEquals("", Identity.first("$r=44.4\n", Settings())) }
+    @Test fun monitorScale() { val m = "const.settings.extend_display_function_list"; assertEquals("$m=7\n", Identity.first("$m=3\n", Settings())); assertEquals("$m=7\n", Identity.first("$m=7\n", Settings())); assertEquals("$m=3\n", Identity.first("$m=3\n", Settings(), listOf(m to "3"))) }
     @Test fun phoneSizes() {
         for ((w, dpi) in listOf(720 to 320, 1080 to 480, 1220 to 542, 1440 to 640, 1600 to 640)) assertEquals(dpi, Panel.phoneDpi(w, "normal"))
         assertEquals(Panel.phoneDpi(1080, "normal"), Panel.phoneDpi(1080, "")); assertEquals(420, Panel.phoneDpi(1080, "small")); assertEquals(524, Panel.phoneDpi(1080, "large")); assertEquals(561, Panel.phoneDpi(1440, "small")); assertEquals(698, Panel.phoneDpi(1440, "large"))
@@ -245,7 +252,7 @@ class Tests {
             val a = ArkWeb.config(was, "vulkan"); val b = ArkWeb.config(a, "gles"); assertEquals(was, ArkWeb.config(was, "auto")); assertEquals(a, ArkWeb.config(a, "vulkan")); assertEquals(a, ArkWeb.config(b, "vulkan")); assertEquals(was, ArkWeb.config(a, "auto")); assertEquals(was, ArkWeb.config(b, "")) }
         assertTrue("  <initConfig><!--droidmony--><enableVulkanConfig>$v" in ArkWeb.config(firmware, "vulkan")); assertTrue("<WEB><!--droidmony--><deleteArgsConfig><enableVulkanConfig>$v" in ArkWeb.config(firmware, "gles"))
         val two = ArkWeb.config("<WEB><initConfig></initConfig><deleteArgsConfig><a/></deleteArgsConfig></WEB>", "gles"); assertEquals(1, Regex("<deleteArgsConfig>").findAll(two).count()); assertTrue(v in two)
-        assertTrue(ArkWeb.config("", "vulkan").let { "<WEB><!--droidmony--><enableVulkanConfig>$v" in it && it.endsWith("</WEB>\n") }); assertEquals("no xml", ArkWeb.config("no xml", "gles"))
+        assertTrue(ArkWeb.config("", "vulkan").let { "<WEB><!--droidmony--><initConfig><enableVulkanConfig>$v</enableVulkanConfig></initConfig><!--/droidmony-->" in it && it.endsWith("</WEB>\n") }); assertEquals("no xml", ArkWeb.config("no xml", "gles"))
     }
     @Test fun link() {
         val s = Settings(); val real = "state=5\nsim=44010\nsimname=A\nnet=44010\nnetname=A\nlevel=3\ntype=13\nzone=32400\n"

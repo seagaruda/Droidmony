@@ -64,15 +64,20 @@ class Net {
     if (sync != null) sync.foreground();
   }
   private volatile boolean stopping;
+  private volatile boolean shellReady;
   private Boolean hotspotHost;
   boolean syncEnabled() {
     return syncEnabled(ShizukuBridge.isShell());
+  }
+  boolean syncReady() {
+    return syncEnabled(shellReady);
   }
   private boolean syncEnabled(boolean shellReady) {
     return !stopping && !closed && droidmony.Hotspot.Companion.requested(conf, android.os.Build.VERSION.SDK_INT)
         && shellReady;
   }
   private void syncHotspotLocked(boolean shellReady) {
+    this.shellReady = shellReady;
     if (syncEnabled(shellReady)) {
       if (hotspot == null) {
         // A firmware without an AP host must never be asked to disable its WLAN for sharing.
@@ -90,7 +95,7 @@ class Net {
       hotspot = null;
     }
   }
-  synchronized void stopHotspotSync() { stopping = true; syncHotspotLocked(false); }
+  synchronized void stopHotspotSync() { stopping = true; shellReady = false; syncHotspotLocked(false); }
 
   void close() {
     stopHotspotSync();
@@ -134,6 +139,7 @@ class Net {
   void save() {
     boolean shizukuReady = ShizukuBridge.isReady();
     boolean shellReady = shizukuReady && droidmony.Hotspot.Companion.requested(conf, android.os.Build.VERSION.SDK_INT) && ShizukuBridge.isShell();
+    this.shellReady = shellReady;
     String priv = fetchConnectedWifiIfNeeded(shizukuReady);
     boolean wifiOn = isHostWifiEnabled(shizukuReady);
     synchronized (this) {
@@ -141,7 +147,7 @@ class Net {
     }
   }
 
-  private void saveLocked(String priv, boolean wifiOn, boolean shizukuReady, boolean shellReady) { ip = gw = dns = dns2 = null; prefix = 24; try { if (lp != null) { for (LinkAddress a : lp.getLinkAddresses()) if (a.getAddress() instanceof Inet4Address && ip == null) { ip = a.getAddress(); prefix = a.getPrefixLength(); } for (RouteInfo r : lp.getRoutes()) if (r.isDefaultRoute() && r.getGateway() instanceof Inet4Address && !r.getGateway().isAnyLocalAddress()) gw = r.getGateway(); for (InetAddress d : lp.getDnsServers()) if (d instanceof Inet4Address) { if (dns == null) dns = d; else if (dns2 == null) dns2 = d; } }
+  private void saveLocked(String priv, boolean wifiOn, boolean shizukuReady, boolean shellReady) { ip = gw = dns = dns2 = null; prefix = 24; try { if (lp != null) { for (LinkAddress a : lp.getLinkAddresses()) if (a.getAddress() instanceof Inet4Address && ip == null) { ip = a.getAddress(); prefix = a.getPrefixLength(); } for (RouteInfo r : lp.getRoutes()) if (r.isDefaultRoute() && r.getGateway() instanceof Inet4Address && !r.getGateway().isAnyLocalAddress()) gw = r.getGateway(); for (InetAddress d : lp.getDnsServers()) if (d instanceof Inet4Address) { if (dns == null) dns = d; else if (dns2 == null && !d.equals(dns)) dns2 = d; } }
       // a mobile network without IPv4, or without a gateway: HarmonyOS only needs something to show, the data takes Android's way
       if (ip == null) ip = InetAddress.getByAddress(new byte[]{(byte) 192, 0, 0, 2}); if (gw == null) gw = InetAddress.getByAddress(new byte[]{(byte) 192, 0, 0, 1}); if (dns == null) dns = InetAddress.getByAddress(new byte[]{8, 8, 8, 8}); } catch (UnknownHostException e) { return; }
     radioLocked(priv, wifiOn, shizukuReady, shellReady); NetworkCapabilities active = nc;

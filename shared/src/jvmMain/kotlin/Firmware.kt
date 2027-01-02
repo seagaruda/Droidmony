@@ -9,8 +9,8 @@ import java.nio.channels.FileChannel
 import java.security.MessageDigest
 import java.util.zip.Inflater
 
-/** An update package as HUAWEI's server offers it. */
-class Offer(val id: String, val name: String, val version: String, val kind: String, val model: String, val url: String, val size: Long, private val takes: Pair<Long, Long>? = null, val primary: Boolean = true) {
+/** An update package as HUAWEI's server offers it. `body`: what the device looks like, where its kind does not say it: "fold", "edge". */
+class Offer(val id: String, val name: String, val version: String, val kind: String, val model: String, val url: String, val size: Long, private val takes: Pair<Long, Long>? = null, val body: String = kind) {
     val room get() = takes ?: Firmware.room(kind)
 }
 
@@ -89,11 +89,11 @@ object Firmware {
     private const val HOST = "https://update.dbankcdn.com/download/data/pub_13/HWHOTA_hota_900_9"
     val offers = listOf(
         Offer("pura80-7.0.0.111", "Pura 80 Ultra", "7.0.0.111 SP22", "phone", "LMU-AL10", "$HOST/c7/v3/CLpHnGPFQzaHnfFwwd-n7g/full/update_full_base.zip", 13576847979, 17_000_000_000L to 11_000_000_000L),
-        Offer("matex7-7.0.0.130", "Mate X7", "7.0.0.130 SP6", "phone", "DEL-AL10", "$HOST/45/v3/np2msPOIRNaYir9iaWJM6A/full/update_full_base.zip", 15612782605, 19_500_000_000L to 17_000_000_000L),
+        Offer("matex7-7.0.0.130", "Mate X7", "7.0.0.130 SP6", "phone", "DEL-AL10", "$HOST/45/v3/np2msPOIRNaYir9iaWJM6A/full/update_full_base.zip", 15612782605, 19_500_000_000L to 17_000_000_000L, "fold"),
+        Offer("pura70-7.0.0.130", "Pura 70 Pro+", "7.0.0.130 SP6", "phone", "HBN-AL00;HBN-AL10;HBN-AL80", "$HOST/58/v3/i9vidU6KR1WWqSBqAhrgtw/full/update_full_base.zip", 7117321302),
         Offer("matebook-7.0.0.105", "MateBook Pro", "7.0.0.105 SP10", "pc", "HAD-W24", "$HOST/b3/v3/1T3Rl5lJSrmu4ysms3HOZw/full/update_full_base.zip", 11960779168),
         Offer("matepadair-7.0.0.130", "MatePad Air", "7.0.0.130 SP12", "tablet", "WKI-W10;WKI-W10G", "$HOST/22/v3/rhUs9CwYR0GsTP1D4ryFIg/full/update_full_base.zip", 9829385556),
-        Offer("matepadedge-7.0.0.130", "MatePad Edge", "7.0.0.130 SP12", "tablet", "QXS-W00;QXS-W10P", "$HOST/41/v3/gdyYu6EmR5KQt2jCT2qZSg/full/update_full_base.zip", 12853549687, 22_000_000_000L to 13_500_000_000L),
-        Offer("pura70-7.0.0.130", "Pura 70 Pro+", "7.0.0.130 SP6", "phone", "HBN-AL00;HBN-AL10;HBN-AL80", "$HOST/58/v3/i9vidU6KR1WWqSBqAhrgtw/full/update_full_base.zip", 7117321302, primary = false),
+        Offer("matepadedge-7.0.0.130", "MatePad Edge", "7.0.0.130 SP12", "tablet", "QXS-W00;QXS-W10P", "$HOST/41/v3/gdyYu6EmR5KQt2jCT2qZSg/full/update_full_base.zip", 12853549687, 22_000_000_000L to 13_500_000_000L, "edge"),
     )
     /** Kirin-only NPU/ISP/Maleoon blobs and Anco Android container overlays skipped during Image.unpack; `!` keeps subpaths needed on CPU (XMAGE colour styles). Must stay <= 390 UTF-8 bytes for native/image.cc. */
     val UNPACK_SKIP = listOf(
@@ -216,9 +216,10 @@ object Firmware {
         ch.force(true)
         val pack = try {
             sink.openRead().use { look(it) }
-        } catch (e: IOException) {
+        } catch (e: Exception) {
             try { sink.abort() } finally { metaFile.delete() }
-            throw e
+            if (e is IOException) throw e
+            throw IOException(e.message ?: "$e")
         }
         sink.commit()
         metaFile.delete()
@@ -232,17 +233,35 @@ object Firmware {
     private fun le(b: ByteArray) = ByteBuffer.wrap(b).order(ByteOrder.LITTLE_ENDIAN)
 
     /** Reads the table at the end of the zip. */
-    fun look(s: Source): Pack {
+    fun look(s: Source): Pack = try { look0(s) } catch (e: IOException) { throw e } catch (e: RuntimeException) { throw IOException("not an update package") }
+    private fun look0(s: Source): Pack {
+        if (s.size < 22) throw IOException("not an update package (no zip)")
         val n = minOf(s.size, 70000L).toInt(); val from = s.size - n; val t = s.open(from).use { it.full(n) }; val b = le(t)
         val e = (n - 22 downTo 0).firstOrNull { b.getInt(it) == 0x06054b50 && it + 22 + (b.getShort(it + 20).toInt() and 0xffff) == n } ?: throw IOException("not an update package (no zip)")
         var count = b.getShort(e + 10).toLong() and 0xffff; var size = b.getInt(e + 12).toLong() and 0xffffffff; var at = b.getInt(e + 16).toLong() and 0xffffffff
-        if (count == 0xffffL || size == 0xffffffff || at == 0xffffffff) { if (e < 20 || b.getInt(e - 20) != 0x07064b50) throw IOException("not an update package"); val z = le(s.open(b.getLong(e - 12)).use { it.full(56) }); if (z.getInt(0) != 0x06064b50) throw IOException("not an update package"); count = z.getLong(32); size = z.getLong(40); at = z.getLong(48) }
-        if (size > 1 shl 20 || count > 1000 || at < 0 || at > s.size - size) throw IOException("not an update package"); val d = le(s.open(at).use { it.full(size.toInt()) }); var p = 0; var info = ""; var big: LongArray? = null
-        repeat(count.toInt()) { if (p + 46 > size || d.getInt(p) != 0x02014b50) throw IOException("a damaged zip"); val how = d.getShort(p + 10).toInt(); var packed = d.getInt(p + 20).toLong() and 0xffffffff; var plain = d.getInt(p + 24).toLong() and 0xffffffff; val nl = d.getShort(p + 28).toInt() and 0xffff; val xl = d.getShort(p + 30).toInt() and 0xffff; val cl = d.getShort(p + 32).toInt() and 0xffff; var where = d.getInt(p + 42).toLong() and 0xffffffff
-            val name = String(d.array(), p + 46, nl); var x = p + 46 + nl; val end = x + xl; while (x + 4 <= end) { val id = d.getShort(x).toInt() and 0xffff; val l = d.getShort(x + 2).toInt() and 0xffff; if (id == 1) { var q = x + 4; if (plain == 0xffffffff) { plain = d.getLong(q); q += 8 }; if (packed == 0xffffffff) { packed = d.getLong(q); q += 8 }; if (where == 0xffffffff) where = d.getLong(q) }; x += 4 + l }; p = end + cl
-            if (name == "update.bin" || name == "package_info" || name == "packageinfo.mbn") { val h = le(s.open(where).use { it.full(30) }); if (h.getInt(0) != 0x04034b50) throw IOException("a damaged zip"); val body = where + 30 + (h.getShort(26).toInt() and 0xffff) + (h.getShort(28).toInt() and 0xffff); if (body + packed > s.size) throw IOException("the package is cut off")
-                if (name == "update.bin") { if (how != 8) throw IOException("update.bin is packed in a way not known here ($how)"); big = longArrayOf(body, packed, plain) } else if (info.isEmpty() && packed < 65536) { val raw = s.open(body).use { it.full(packed.toInt()) }; info = if (how == 0) String(raw) else { val i = Inflater(true); i.setInput(raw + 0); val o = ByteArray(65536); String(o, 0, i.inflate(o)).also { i.end() } } } } }
+        if (count == 0xffffL || size == 0xffffffff || at == 0xffffffff) {
+            if (e < 20 || b.getInt(e - 20) != 0x07064b50) throw IOException("not an update package")
+            val zAt = b.getLong(e - 12); if (zAt < 0 || zAt > s.size - 56) throw IOException("not an update package")
+            val z = le(s.open(zAt).use { it.full(56) }); if (z.getInt(0) != 0x06064b50) throw IOException("not an update package"); count = z.getLong(32); size = z.getLong(40); at = z.getLong(48)
+        }
+        if (size < 0 || size > 1 shl 20 || count <= 0 || count > 1000 || at < 0 || at > s.size - size) throw IOException("not an update package")
+        val len = size.toInt(); val d = le(s.open(at).use { it.full(len) }); var p = 0; var info = ""; var big: LongArray? = null
+        repeat(count.toInt()) { if (p + 46 > len || d.getInt(p) != 0x02014b50) throw IOException("a damaged zip")
+            val how = d.getShort(p + 10).toInt(); var packed = d.getInt(p + 20).toLong() and 0xffffffff; var plain = d.getInt(p + 24).toLong() and 0xffffffff; val nl = d.getShort(p + 28).toInt() and 0xffff; val xl = d.getShort(p + 30).toInt() and 0xffff; val cl = d.getShort(p + 32).toInt() and 0xffff; var where = d.getInt(p + 42).toLong() and 0xffffffff
+            if (p + 46 + nl + xl + cl > len) throw IOException("a damaged zip")
+            val name = String(d.array(), p + 46, nl); var x = p + 46 + nl; val end = x + xl
+            while (x + 4 <= end) { val id = d.getShort(x).toInt() and 0xffff; val l = d.getShort(x + 2).toInt() and 0xffff; if (x + 4 + l > end) throw IOException("a damaged zip"); if (id == 1) { var q = x + 4; if (plain == 0xffffffff) { if (q + 8 > end) throw IOException("a damaged zip"); plain = d.getLong(q); q += 8 }; if (packed == 0xffffffff) { if (q + 8 > end) throw IOException("a damaged zip"); packed = d.getLong(q); q += 8 }; if (where == 0xffffffff) { if (q + 8 > end) throw IOException("a damaged zip"); where = d.getLong(q) } }; x += 4 + l }
+            p = end + cl
+            if (name == "update.bin" || name == "package_info" || name == "packageinfo.mbn") {
+                if (packed < 0 || where < 0 || where > s.size - 30) throw IOException("the package is cut off")
+                val h = le(s.open(where).use { it.full(30) }); if (h.getInt(0) != 0x04034b50) throw IOException("a damaged zip"); val body = where + 30 + (h.getShort(26).toInt() and 0xffff) + (h.getShort(28).toInt() and 0xffff); if (body < 0 || body > s.size || packed > s.size - body) throw IOException("the package is cut off")
+                if (name == "update.bin") { if (how != 8) throw IOException("update.bin is packed in a way not known here ($how)"); big = longArrayOf(body, packed, plain) } else if (info.isEmpty() && packed < 65536) { val raw = s.open(body).use { it.full(packed.toInt()) }; info = infoText(raw, how) } } }
         val u = big ?: throw IOException("no update.bin: not a full update package"); val i = Settings(info); return Pack(i["deviceModel"], i["versionCode"], u[0], u[1], u[2])
+    }
+    private fun infoText(raw: ByteArray, how: Int): String = when (how) {
+        0 -> String(raw)
+        8 -> { val i = Inflater(true); try { i.setInput(raw); val o = ByteArray(1 shl 16); val out = ByteArrayOutputStream(); while (true) { val k = i.inflate(o); if (k > 0) { out.write(o, 0, k); if (out.size() > 1 shl 20) throw IOException("package_info is too large") } else if (i.finished() || i.needsInput() || i.needsDictionary()) break }; if (!i.finished()) throw IOException("a damaged zip"); String(out.toByteArray()) } finally { i.end() } }
+        else -> throw IOException("package_info is packed in a way not known here ($how)")
     }
 
     class Part(val name: String, val at: Long, val size: Long, val sha: String)
@@ -338,17 +357,19 @@ object Firmware {
         // HUAWEI's names for camera settings of its own. The Mate X7's are built for SVE, which few Android phones have: every program that lists the cameras ends there, the home screen first. Without the file they go on without these names
         val names = "vendor/lib64/passthrough/libcamera_vendor_tag_service_1.0.z.so"; if (sure) (File(aside, names).takeIf { it.isFile } ?: way(names)?.takeIf { it.isFile && it.path.startsWith(root.path + "/") })?.let { if (sve(it.readBytes())) { now += names; save(now + was); away(names, false) } }
         // Only the window managers' motion plugin. Other clients still get the firmware's motion agent. A tablet needs it too: it stays on its side, whatever the phone's sensors say.
-        val sdk = "system/lib64/platformsdk"; val rotation = "$sdk/libmsh_rotation.z.so"
-        if (kind != "pc" && rotation in now) {
-            val from = "/$sdk/libmotion_agent.z.so\u0000"; val to = "/$rotation\u0000".toByteArray()
-            check(from.length == to.size)
-            for (p in listOf("$sdk/libscreen_session_manager.z.so", "$sdk/libscene_session_manager.z.so", "system/lib64/libdms.z.so")) {
-                val f = way(p)?.takeIf { it.isFile } ?: continue
-                val o = File(aside, p); val b = (if (o.isFile) o else f).readBytes()
-                val at = String(b, Charsets.ISO_8859_1).indexOf(from); if (at < 0) continue
-                away(p, true); now += p; if (p !in was) save(now + was)
-                to.copyInto(b, at); put(f, f.canExecute()) { it.write(b) }
-            }
+        // And, where HarmonyOS can have a monitor, the scale of its desktop and the size of the pointer.
+        val two = kind == "pc" || kind == "tablet" && Mode.turns(way("sys_prod/etc/param/hw_defaults.para")?.takeIf { it.isFile }?.readText() ?: "")
+        val sdk = "system/lib64/platformsdk"; val rotation = "$sdk/libmsh_rotation.z.so"; val screens = "$sdk/libscreen_session_manager.z.so"; val turned = kind != "pc" && rotation in now; val pointer = "system/lib64/libcursor_drawing_adapter.z.so"
+        val from = "/$sdk/libmotion_agent.z.so\u0000"; val to = "/$rotation\u0000".toByteArray()
+        check(from.length == to.size)
+        for (p in listOf(screens, "$sdk/libscene_session_manager.z.so", "system/lib64/libdms.z.so", pointer)) {
+            val scaled = two && (p == screens || p == pointer); if (!turned && !scaled) continue
+            val f = way(p)?.takeIf { it.isFile } ?: continue
+            val o = File(aside, p); val b = (if (o.isFile) o else f).readBytes()
+            val at = if (turned) String(b, Charsets.ISO_8859_1).indexOf(from) else -1; if (at >= 0) to.copyInto(b, at)
+            val own = scaled && (if (p == pointer) pointerSize(b) else monitorScale(b)); if (at < 0 && !own) continue
+            away(p, true); now += p; if (p !in was) save(now + was)
+            put(f, f.canExecute()) { it.write(b) }
         }
         // the loader takes every driver the folder names: those for HUAWEI's GPUs are put aside, whatever number they have. One of a former run is in `aside` already
         val icd = "vendor/etc/vulkan/icd.d"; if (sure && now.any { it.startsWith("$icd/") }) for (n in listOf(File(root, icd), File(aside, icd)).flatMap { it.list()?.toList() ?: emptyList() }.toSortedSet()) { val p = "$icd/$n"; if (!n.endsWith(".json") || p in now || way(p)?.path?.startsWith(root.path + "/") != true) continue; now += p; save(now + was); away(p, false) }
@@ -410,6 +431,30 @@ object Firmware {
             val f = below(root, name) ?: continue; when (mode and 61440) { 16384 -> f.mkdirs(); 40960 -> { val t = String(body); link(f, if (t.startsWith("/")) "../".repeat(name.split('/').count { it.isNotEmpty() && it != "." } - 1) + t.trimStart('/') else t) }; 32768 -> { place(f); f.writeBytes(body); if (mode and 73 != 0) f.setExecutable(true, false) } } } }
 
     // ---- what the firmware's own files need to run as an app's processes ----
+    /**
+     * A monitor that is plugged in gets a scale of its own for the apps, but keeps the built-in screen's for the taskbar, the desktop and the list of apps (DensityInCurResolution): twice as large as the apps.
+     * HarmonyOS keeps the three scales in s10 (own), s9 (default) and s8 (for the desktop) and sets them one after the other, for the screen and for its description. Here the desktop gets s10 too.
+     */
+    fun monitorScale(d: ByteArray): Boolean {
+        val b = le(d); val at = ArrayList<Int>()
+        fun call(i: Int) = b.getInt(i) ushr 26 == 0x25
+        fun first(i: Int) = b.getInt(i) and 31 == 0
+        for (i in 4..d.size - 28 step 4) if (b.getInt(i + 4) == 0x1e204120 && b.getInt(i + 16) == 0x1e204100 && call(i) && call(i + 12) && call(i + 24) && first(i + 8) && first(i + 20) && // s0 = s9, s0 = s8, each before a call
+            (1..3).any { i >= 4 * it && b.getInt(i - 4 * it) == 0x1e200940 }) at += i + 16 // s0 = s10 * s0
+        if (at.size != 2) return false; for (i in at) b.putInt(i, 0x1e204140); return true
+    }
+    /**
+     * HarmonyOS draws its pointer for the scale of the screen it is on, but only when its shape changes: from a monitor it came back to the phone so small that it could not be seen.
+     * Where it goes to another screen, a line for the log becomes the mark for drawing it again (a byte, here 1 and more).
+     */
+    fun pointerSize(d: ByteArray): Boolean {
+        val b = le(d); val marks = ArrayList<Int>(); val moves = ArrayList<Int>()
+        for (i in 32..d.size - 16 step 4) { val w = b.getInt(i); val add = b.getInt(i + 8)
+            if (w and 0xffc003ff.toInt() == 0x394002c9 && b.getInt(i + 4) and 0xff00001f.toInt() == 0x35000009 && add and 0xffc003ff.toInt() == 0x910002c8.toInt() && b.getInt(i + 12) == 0x08dffd08) marks += w shr 10 and 4095 // the mark is asked for: w9 = x22[mark], if (w9 != 0)
+            if (w ushr 26 == 0x25 && b.getInt(i - 4) == 0xb90003e9.toInt() && b.getInt(i - 8) == 0xf90007e8.toInt() && b.getInt(i + 8) and 0xffc003ff.toInt() == 0xf9000274.toInt() && (1..8).any { b.getInt(i - 4 * it) == 0x52800081 }) moves += i } // log(.., w1 = 4, ..), then x19[screen] = x20
+        if (marks.size != 1 || moves.size != 1) return false; b.putInt(moves[0], 0x39000261 or (marks[0] shl 10)); return true // x19[mark] = w1
+    }
+
     /** Every system call of the C library whose answer has to be msh's becomes a jump to a stub; the runtime maps the stubs behind the library. Gives library and stubs. */
     fun library(d: ByteArray, entry: Long, ours: Set<Int>): Pair<ByteArray, ByteArray> {
         val b = le(d); if (b.getInt(0) != 0x464c457f) throw IOException("the C library is not one"); val off = b.getLong(32).toInt(); val n = b.getShort(56).toInt(); class Seg(val type: Int, val flags: Int, val o: Long, val va: Long, val fs: Long, val ms: Long); val ph = (0 until n).map { val p = off + 56 * it; Seg(b.getInt(p), b.getInt(p + 4), b.getLong(p + 8), b.getLong(p + 16), b.getLong(p + 32), b.getLong(p + 40)) }

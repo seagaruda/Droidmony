@@ -1,5 +1,8 @@
 // Video decoding for HarmonyOS: one connection of drivers/video/omx.cc is one MediaCodec, that is the phone's own video chip. The bitstream comes in shared memory, a finished
 // picture is copied into the memory of HarmonyOS' picture (dma-buf).
+#include "rgba.h"
+static int e_rgba(struct Video&,VMsg&,int);
+
 extern "C" { struct MC; struct MF; struct MInfo{ int off,size; long pts; u32 flags; }; MC*AMediaCodec_createDecoderByType(const char*); MC*AMediaCodec_createEncoderByType(const char*); MF*AMediaCodec_getInputFormat(MC*); int AMediaCodec_setParameters(MC*,const MF*); void AMediaFormat_setFloat(MF*,const char*,float); int AMediaCodec_configure(MC*,const MF*,void*,void*,u32); int AMediaCodec_start(MC*); int AMediaCodec_stop(MC*); int AMediaCodec_flush(MC*); int AMediaCodec_delete(MC*);
 ssize_t AMediaCodec_dequeueInputBuffer(MC*,long); u8*AMediaCodec_getInputBuffer(MC*,size_t,size_t*); int AMediaCodec_queueInputBuffer(MC*,size_t,long,size_t,u64,u32); ssize_t AMediaCodec_dequeueOutputBuffer(MC*,MInfo*,long); u8*AMediaCodec_getOutputBuffer(MC*,size_t,size_t*); MF*AMediaCodec_getOutputFormat(MC*); int AMediaCodec_releaseOutputBuffer(MC*,size_t,bool);
 MF*AMediaFormat_new(); int AMediaFormat_delete(MF*); void AMediaFormat_setString(MF*,const char*,const char*); void AMediaFormat_setInt32(MF*,const char*,int); bool AMediaFormat_getInt32(MF*,const char*,int*); bool AMediaFormat_getRect(MF*,const char*,int*,int*,int*,int*); int ioctl(int,int,...); }
@@ -32,6 +35,10 @@ static int e_put(Video&v,VMsg&m,int fd){ bool ten=v.s.fmt==54,mten=m.color==35||
   u64 f=1; ioctl(fd,0x40086200,&f); for(int y=0;y<H;y++)memcpy(d+ds*(size_t)y,s+ss*(size_t)y,row); const u8*q=s+m.uv; u8*c=d+uv; for(int y=0;y<H/2;y++,q+=ss,c+=ds){ if(!swap)memcpy(c,q,row); else if(B==1)for(size_t x=0;x<row;x+=2){ c[x]=q[x+1]; c[x+1]=q[x]; } else for(size_t x=0;x<row;x+=4){ memcpy(c+x,q+x+2,2); memcpy(c+x+2,q+x,2); } } f=1|4; ioctl(fd,0x40086200,&f);
   int e=AMediaCodec_queueInputBuffer(v.c,(size_t)i,0,uv+ds*(size_t)(H/2)<=cap?uv+ds*(size_t)(H/2):need,(u64)m.pts,0); if(e){ v.err=e; return -1; } return 0; }
 static void e_do(Video&v,VMsg&m,int fd){ m.err=0; int st=0;
+  if(m.color==12){
+    if(m.op==V_SET)m.ready=0; // The converted NV12 is limited-range BT.709.
+    if(m.op==V_IN&&v.on){ m.status=e_rgba(v,m,fd); m.err=v.err; return; }
+  }
   if(m.op==V_SET){ if(!v.c)st=e_start(v,m)?0:-1; else if(v.on){ MF*f=AMediaFormat_new(); AMediaFormat_setInt32(f,"video-bitrate",(int)m.size); if(m.flags&1)AMediaFormat_setInt32(f,"request-sync",0); AMediaCodec_setParameters(v.c,f); AMediaFormat_delete(f); } }
   else if(!v.on)st=-1; else if(m.op==V_IN)st=e_put(v,m,fd);
   else if(m.op==V_OUT){ if(m.eos&&!v.end_in){ ssize_t i=AMediaCodec_dequeueInputBuffer(v.c,5000); if(i>=0&&!AMediaCodec_queueInputBuffer(v.c,(size_t)i,0,0,0,4))v.end_in=true; } for(;;){ MInfo f; ssize_t i=AMediaCodec_dequeueOutputBuffer(v.c,&f,m.wait||m.eos?4000:0); if(i==-2||i==-3)continue; if(i==-1){ st=v.end_out?VS_END:0; break; } if(i<0){ v.err=(int)i; st=-1; break; } if(f.flags&4)v.end_out=true; if(f.size<=0){ AMediaCodec_releaseOutputBuffer(v.c,(size_t)i,false); if(v.end_out){ st=VS_END; break; } continue; } size_t cap=0; u8*b=AMediaCodec_getOutputBuffer(v.c,(size_t)i,&cap); if(!b||(size_t)f.size>v.cap){ st=-1; v.err=-204; } else { memcpy(v.shm,b+f.off,(size_t)f.size); m.size=(u64)f.size; m.pts=f.pts; m.flags=(f.flags&1?1u:0u)|(f.flags&2?2u:0u); st=VS_PIC; } AMediaCodec_releaseOutputBuffer(v.c,(size_t)i,false); break; } }
@@ -39,3 +46,28 @@ static void e_do(Video&v,VMsg&m,int fd){ m.err=0; int st=0;
 static void video(int s,DMsg&d,int fd){ Video*v=new Video; v->codec=(int)d.fmt&1; const bool enc=d.fmt&2; void*p=fd>=0?mmap(nullptr,d.size,enc?3:1,1,fd,0):(void*)-1; v->shm=p==(void*)-1?nullptr:(u8*)p; v->cap=d.size; d.n=!v->shm; put(s,d,D_HEAD,-1);
   while(v->shm){ VMsg m; iovec io={&m,sizeof m}; alignas(8) u8 c[24]; msghdr h; memset(&h,0,sizeof h); h.iov=&io; h.iovlen=1; h.control=c; h.controllen=sizeof c; ssize_t r=recvmsg(s,&h,0x40000000); if(r!=(ssize_t)sizeof m)break; int f=-1; if(h.controllen>=20)memcpy(&f,c+16,4); bool last=m.op==V_CLOSE; if(!last){ if(enc)e_do(*v,m,f); else v_do(*v,m,f); } else m.status=0; if(f>=0)close(f); io={&m,sizeof m}; memset(&h,0,sizeof h); h.iov=&io; h.iovlen=1; if(sendmsg(s,&h,0x4000)!=(ssize_t)sizeof m||last)break; }
   if(v->c){ if(v->on)AMediaCodec_stop(v->c); AMediaCodec_delete(v->c); LOG("video: closed"); } for(int i=0;i<v->nmap;i++)munmap(v->map[i].p,v->map[i].n); if(v->shm)munmap(v->shm,v->cap); delete v; }
+
+// Screen recording has one RGBA plane. Write NV12 directly into the codec's
+// input buffer without allocating a second full-size image.
+static int e_rgba(Video&v,VMsg&m,int fd){
+  const int w=v.s.w,h=v.s.h,stride=v.s.stride,slice=v.s.slice;
+  if(v.s.fmt!=21){ v.err=-200; return -1; }
+  if(m.w<w||m.h<h||!rgba_fits(w,h,m.stride,m.size)){ v.err=-201; return -1; }
+  u8*s=v_map(v,fd,m.size);
+  if(!s){ v.err=-202; return -1; }
+  ssize_t i=AMediaCodec_dequeueInputBuffer(v.c,2000);
+  if(i==-1)return VS_BUSY;
+  if(i<0){ v.err=(int)i; return -1; }
+  size_t cap=0;
+  u8*d=AMediaCodec_getInputBuffer(v.c,(size_t)i,&cap);
+  size_t n=nv12_size(w,h,stride,slice,cap);
+  if(!d||!n){
+    AMediaCodec_queueInputBuffer(v.c,(size_t)i,0,0,(u64)m.pts,0);
+    v.err=-203; return -1;
+  }
+  u64 f=1; ioctl(fd,0x40086200,&f);
+  rgba_nv12(s,m.stride,d,stride,d+(size_t)stride*slice,w,h);
+  f=1|4; ioctl(fd,0x40086200,&f);
+  v.err=AMediaCodec_queueInputBuffer(v.c,(size_t)i,0,n,(u64)m.pts,0);
+  return v.err?-1:0;
+}

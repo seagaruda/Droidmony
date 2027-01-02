@@ -33,6 +33,17 @@ class NetTest {
     @Test fun outage() { val told = mutableListOf<Boolean>(); val s = source(wait = { told.add(it) }); s.open(0).use { i -> val n = i.read(ByteArray(1000)); down = true; Thread { Thread.sleep(2500); down = false }.start(); assertEquals(data.size - n, i.readBytes().size) }; assertEquals(listOf(true, false), told) }
     @Test fun gone() { val s = source(patience = 1500); s.open(0).use { it.read(ByteArray(1000)); down = true; assertFailsWith<IOException> { it.readBytes() } } }
 
+    @Test fun malformedLookIsIOException() {
+        val f = java.io.File(System.getProperty("java.io.tmpdir"), "bad-fw-" + System.nanoTime())
+        try {
+            fun check(bytes: ByteArray) { f.writeBytes(bytes); java.nio.channels.FileChannel.open(f.toPath()).use { ch -> FileSource(ch).use { s -> assertFailsWith<IOException> { Firmware.look(s) } } } }
+            check(ByteArray(0)); check(ByteArray(10))
+            val eocd = ByteArray(22); val b = java.nio.ByteBuffer.wrap(eocd).order(java.nio.ByteOrder.LITTLE_ENDIAN); b.putInt(0, 0x06054b50); b.putShort(10, 1); b.putInt(12, 100); b.putInt(16, 0); check(eocd)
+            val z64 = ByteArray(22); val z = java.nio.ByteBuffer.wrap(z64).order(java.nio.ByteOrder.LITTLE_ENDIAN); z.putInt(0, 0x06054b50); z.putShort(10, 0xffff.toShort()); z.putInt(12, -1); z.putInt(16, -1); check(z64)
+            val bad = ByteArray(42); val c = java.nio.ByteBuffer.wrap(bad).order(java.nio.ByteOrder.LITTLE_ENDIAN); c.putInt(20, 0x06054b50); c.putShort(30, 1); c.putInt(32, 20); c.putInt(36, 0); check(bad)
+        } finally { f.delete() }
+    }
+
     private fun makeValidFirmwareZip(payloadBytes: Int): ByteArray {
         val baos = java.io.ByteArrayOutputStream()
         java.util.zip.ZipOutputStream(baos).use { z ->
@@ -52,10 +63,10 @@ class NetTest {
     @Test fun resumeEtagAndVerify() {
         val dir = java.io.File(System.getProperty("java.io.tmpdir"), "fw-resume-" + System.nanoTime()); dir.mkdirs()
         try {
-            assertEquals(listOf("pura80-7.0.0.111", "matex7-7.0.0.130", "matebook-7.0.0.105", "matepadair-7.0.0.130", "matepadedge-7.0.0.130"), Firmware.offers.filter { it.primary }.map { it.id })
+            assertEquals(listOf("pura80-7.0.0.111", "matex7-7.0.0.130", "pura70-7.0.0.130", "matebook-7.0.0.105", "matepadair-7.0.0.130", "matepadedge-7.0.0.130"), Firmware.offers.map { it.id })
             assertEquals("Droidmony_pura80-7.0.0.111_update_full_base.zip", Firmware.cacheName(Firmware.offers.first(), null, ""))
             val p70 = Firmware.offers.first { it.id == "pura70-7.0.0.130" }
-            assertFalse(p70.primary)
+            assertEquals(listOf("phone", "fold", "phone", "pc", "tablet", "edge"), Firmware.offers.map { it.body })
             assertEquals("Droidmony_pura70-7.0.0.130_update_full_base.zip", Firmware.cacheName(p70, null, ""))
             val p80Pack = droidmony.Pack("LMU-AL10", "20700111", 0L, 0L, 0L)
             assertEquals("pura80-7.0.0.111", p80Pack.offer?.id)

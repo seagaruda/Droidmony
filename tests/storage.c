@@ -1,6 +1,8 @@
 // Install this static arm64 probe as /system/bin/sa_main in a scratch root with a /data directory.
 // msh ROOT /system/bin/sa_main sa_main /system/profile/storage_manager.json shared
 // Use "normal" instead of "shared" for another service, or with /data on a different filesystem.
+// Optionally pass an expected sector count as the last argument. Use distinct values in the
+// scratch run/boot.size and root/.fake/proc/bootdevice/size to check which file is visible.
 #include <errno.h>
 #include <stdio.h>
 #include <string.h>
@@ -8,7 +10,7 @@
 
 int main(int argc, char **argv)
 {
-    if (argc != 3) return 1;
+    if (argc != 3 && argc != 4) return 1;
     int shared = !strcmp(argv[2], "shared");
     if (!shared && strcmp(argv[2], "normal")) return 1;
 
@@ -25,5 +27,14 @@ int main(int argc, char **argv)
         return 6;
     }
     if (!statvfs("/missing", &root) || errno != ENOENT) return 7;
+    if (argc == 4) {
+        FILE *f = fopen("/proc/bootdevice/size", "r");
+        if (!f) return 8;
+        char line[32];
+        if (!fgets(line, sizeof line, f)) return 9;
+        fclose(f);
+        line[strcspn(line, "\n")] = 0;
+        if (strcmp(line, argv[3])) return 10;
+    }
     return 0;
 }

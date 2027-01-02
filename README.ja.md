@@ -36,7 +36,7 @@ Droidmonyは、HUAWEI純正のHarmonyOS 7をAndroidスマホで起動します�
 これから取り組みたいものです。順番は決めていません。協力も歓迎します。
 
 - **一部のGPU。** Xclipseを積んだスマホは未確認で、G57・G68・G77・G78などの古いMaliではまだ動きません（[一覧](docs/mali.md)）。Pixel 10（Tensor G5）のPowerVRは[試験中](docs/powervr.md)で、HUAWEI Kirin 9000SのMaleoon 910も試験中です（[メモ](docs/maleoon.md)）。
-- **AppGalleryからのダウンロード、Petal Maps、DroiTong（卓易通）。** AppGalleryやPetal Mapsのオンライン地図タイル・検索はHUAWEIの実機だけが持つハードウェア証明書を求められるため使えません（[理由](docs/appgallery.ja.md)）。HUAWEI IDのログインはでき、未暗号化の `.hap` ファイルはDroidmonyからインストール可能で、地図はWeb版やサードパーティ製アプリを利用できます。**DroiTong（卓易通）** は同じ検証に加えてHUAWEIカーネル級のAndroid互換コンテナ（`anco_hmos`）に依存しており、Android上のコンテナ内でさらにAndroidを入れ子起動することは非対応です（Droidmonyも体験の最適化に全力を尽くしましたが、APKはホスト側のAndroidに直接インストールしてください）。
+- **AppGalleryからのダウンロード、テーマアプリ、商用アトミックサービス、Petal Maps、DroiTong（卓易通）。** AppGallery、テーマアプリ、商用アトミックサービス、およびPetal Mapsのオンライン地図タイル・検索はHUAWEIの実機だけが持つハードウェア証明書を求められるため使えません（[理由](docs/appgallery.ja.md)）。HUAWEI IDのログインはでき、未暗号化の `.hap` ファイルはDroidmonyからインストール可能で、地図はWeb版やサードパーティ製アプリを利用できます。**DroiTong（卓易通）** は同じ検証に加えてHUAWEIカーネル級のAndroid互換コンテナ（`anco_hmos`）に依存しており、Android上のコンテナ内でさらにAndroidを入れ子起動することは非対応です（Droidmonyも体験の最適化に全力を尽くしましたが、APKはホスト側のAndroidに直接インストールしてください）。
 - **通話とSMS。** SIMの状態は表示されますが、HarmonyOSから電話やSMSは使えません。
 - **Bluetoothのキーボード、マウス、通話。** Androidにつないだイヤホンは、HarmonyOSでも接続済みと表示され、HarmonyOSの音が出ます。キーボードとマウスはペアリング済みと表示されるだけで、入力はAndroidを通ります。イヤホンのマイクと通話は使えません。
 - **NFCでの支払い。** Droidmonyを表示している間はHarmonyOSでNFCタグを読み書きできますが、カードの代わりにはなりません。
@@ -64,7 +64,7 @@ HarmonyOSのプロセスは、1つずつがアプリの中の普通のLinuxプ�
 3. コンテナを作ります。ファームウェアはアプリがHUAWEIのサーバーからダウンロードします（Pura 80 Ultraは13.6GB、Pura 70 Pro+は7.1GB、Mate X7は15.6GB、MatePad Airは9.8GB、MatePad Edgeは12.9GB、デスクトップは12GB）。手持ちのアップデートファイルも使えます。
 4. 起動して、初期設定を進めます。
 
-Android 12以降、カーネル4.19以上が必要です。コンテナの作成にはPura 80 Ultraで17GB（展開後の実使用量は約11GB）、Pura 70 Pro+で13GB、Mate X7で19.5GB、MatePad Airで16GB、MatePad Edgeとデスクトップで22GBの空き容量が必要です。
+Android 12以降、カーネル4.19以上、物理メモリ6GB以上（8GB以上を推奨）が必要です。コンテナの作成にはPura 80 Ultraで17GB（展開後の実使用量は約11GB）、Pura 70 Pro+で13GB、Mate X7で19.5GB、MatePad Airで16GB、MatePad Edgeとデスクトップで22GBの空き容量が必要です。
 
 > **Pura 80 Ultraのパッケージ（約13.6GB）がPura 70 Pro+（約7.1GB）の約2倍ある理由は？** HUAWEI公式のPura 80 Ultra向けHOTAパッケージには、Pura 70 Pro+にない実機専用データが大量に含まれています（3.4GBの`ai_model`パーティション、1.3GBの`anco_hmos` Android互換コンテナと約417MBの`anco_spec`、および約3.6GBのKirin NPU/ISP/GPU専用モデル・キャッシュ群：`aigc`・カメラ`cnnmodel`のうち`xtcode`色彩スタイル以外のモデル・`smartisp`・`vendor/etc/models`・Maleoon `super_cache`）。Droidmonyは展開時にこれらをスキップするため、作成後の実容量は約11GBに収まります。ダウンロード容量を抑えたい場合は、機種選択画面からPura 70 Pro+（約7.1GB）を選べます。
 

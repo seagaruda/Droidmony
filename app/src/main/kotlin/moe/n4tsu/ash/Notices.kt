@@ -18,8 +18,8 @@ import java.nio.ByteOrder
  */
 object Notices {
     private const val TAG = "harmony:"; private const val NOTE = 30; private const val GAP = 400L; private val DEEDS = listOf("open", "drop", "but0", "but1", "but2"); private const val FLAGS = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
-    private class App(val name: String, val icon: Bitmap?)
-    private val thread by lazy { HandlerThread("msh-notices").apply { start() } }; private val h by lazy { Handler(thread.looper) }
+    internal class App(val name: String, val icon: Bitmap?)
+    private val thread by lazy { HandlerThread("msh-notices").apply { start() } }; internal val h by lazy { Handler(thread.looper) }
     private var watch: FileObserver? = null; private var dir: File? = null; private var root = File("/"); private var id = ""; private lateinit var app: Context
     private val apps = HashMap<String, App>(); private val last = HashMap<String, Long>()
     private val notes get() = app.getSystemService(NotificationManager::class.java)
@@ -43,13 +43,15 @@ object Notices {
     private fun window(f: String, what: String) = PendingIntent.getActivity(app, 31, Intent(app, Main::class.java).setData(android.net.Uri.parse("harmony:$f/$what")).putExtra("device", id).putExtra("do", what).putExtra("note", f).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), FLAGS)
     private fun quietly(f: String, what: String) = PendingIntent.getBroadcast(app, 32, Intent(app, Dropped::class.java).setData(android.net.Uri.parse("harmony:$f/$what")).putExtra("do", what).putExtra("note", f), FLAGS)
 
+    /** A call of this app rings, or no longer does: HarmonyOS has a live view for it too. */
+    fun live(bundle: String) { val d = dir ?: return; d.list()?.filter(Notice::named)?.forEach { f -> if (Notice.read(Store.read(File(d, f)))?.let { it.live && it.app == bundle } == true) { last.remove(f); show(f) } } }
     private fun gone(f: String) { last.remove(f); notes.cancel(TAG + f, NOTE) }
     private fun show(f: String) = try { post(f) } catch (e: RuntimeException) { android.util.Log.w("msh", "notice", e); Unit } // whatever Android says to it, HarmonyOS goes on
     private fun post(f: String) {
         val d = dir ?: return; if (!notes.areNotificationsEnabled()) return
         // Android takes only a few changes a second: of a progress bar that runs only every so many are shown, and always the last
         val now = SystemClock.uptimeMillis(); val before = last[f]; if (before != null && now < before + GAP) { if (before <= now) { last[f] = before + GAP; h.postAtTime({ last[f] = 0; show(f) }, before + GAP) }; return }
-        val n = Notice.read(Store.read(File(d, f))) ?: return; last[f] = now; val a = if (n.app.isEmpty()) App(n.name.ifEmpty { "HarmonyOS" }, null) else app(n.app); val say = Store.say(app)
+        val n = Notice.read(Store.read(File(d, f))) ?: return; if (n.live && Calls.rings(n.app)) { notes.cancel(TAG + f, NOTE); return }; last[f] = now; val a = if (n.app.isEmpty()) App(n.name.ifEmpty { "HarmonyOS" }, null) else app(n.app); val say = Store.say(app)
         val loud = n.loud && !Main.inFront() // in front HarmonyOS shows its own banner
         val all = "harmony/$id"; val channel = "$all/${n.app.ifEmpty { "system" }}/${if (loud) 1 else 0}"; notes.createNotificationChannelGroup(NotificationChannelGroup(all, Store.all(app).firstOrNull { it.id == id }?.name ?: "HarmonyOS"))
         notes.createNotificationChannel(NotificationChannel(channel, if (loud) a.name else say(R.string.silent_notifications, a.name), if (loud) NotificationManager.IMPORTANCE_HIGH else NotificationManager.IMPORTANCE_LOW).apply { group = all; setSound(null, null); enableVibration(false) })
@@ -60,8 +62,8 @@ object Notices {
         n.buttons.forEachIndexed { k, x -> b.addAction(Notification.Action.Builder(null, x.title, if (x.opens) window(f, "but$k") else quietly(f, "but$k")).build()) }
         notes.notify(TAG + f, NOTE, b.build())
     }
-    private fun picture(f: File): Bitmap? = try { val x = f.readBytes(); val b = ByteBuffer.wrap(x).order(ByteOrder.LITTLE_ENDIAN); val w = b.getInt(); val y = b.getInt(); val k = b.getInt(); if (w !in 1..2048 || y !in 1..2048 || x.size != 12 + w * y * 4) null else {
+    internal fun picture(f: File): Bitmap? = try { val x = f.readBytes(); val b = ByteBuffer.wrap(x).order(ByteOrder.LITTLE_ENDIAN); val w = b.getInt(); val y = b.getInt(); val k = b.getInt(); if (w !in 1..2048 || y !in 1..2048 || x.size != 12 + w * y * 4) null else {
         if (k == 4) for (i in 12 until x.size step 4) { val r = x[i]; x[i] = x[i + 2]; x[i + 2] = r }; Bitmap.createBitmap(w, y, Bitmap.Config.ARGB_8888).apply { copyPixelsFromBuffer(ByteBuffer.wrap(x, 12, w * y * 4)) } } } catch (e: java.io.IOException) { null }
 
-    private fun app(bundle: String): App = apps[bundle] ?: Names.of(app, root, bundle)[bundle]?.let { x -> App(x.name, x.icon?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }).also { apps[bundle] = it } } ?: App(bundle, null)
+    internal fun app(bundle: String): App = apps[bundle] ?: Names.of(app, root, bundle)[bundle]?.let { x -> App(x.name, x.icon?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }).also { apps[bundle] = it } } ?: App(bundle, null)
 }

@@ -20,7 +20,7 @@ object ArkWeb {
         fun behind(tag: String) = Regex("<$tag\\s*>").find(plain)?.let { it.range.last + 1 }
         fun put(at: Int, x: String) = t.substring(0, at) + BEGIN + x + END + t.substring(at)
         val root = behind("WEB") ?: return was
-        if (choice == "vulkan") return put(behind("initConfig") ?: root, VULKAN)
+        if (choice == "vulkan") return behind("initConfig")?.let { put(it, VULKAN) } ?: put(root, "<initConfig>$VULKAN</initConfig>")
         return behind("deleteArgsConfig")?.let { put(it, VULKAN) } ?: put(root, "<deleteArgsConfig>$VULKAN</deleteArgsConfig>")
     }
 }

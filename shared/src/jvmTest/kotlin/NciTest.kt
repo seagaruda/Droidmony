@@ -24,16 +24,21 @@ class NciTest {
 
     /** A sticker: its bytes as they are, with a status behind them. */
     @Test fun sticker() = looking().then("610515 01 01 02 00 ff 01 0a 4400 04 01020304 01 00 00 00 00 00 00") { nci.found(Nci.Tag(Nci.A, hex("01020304"), hex("4400"))) }
-        .say("000002 3000", credit).then("000005 deadbeef 00") { assertEquals("send 3000", did.last()); nci.answered(hex("deadbeef")) }
-        .say("000002 30ff", credit).then { nci.answered(null); assertEquals("ask", did.last()) }.then { nci.here(true) }.say("000002 5000", credit).then { assertEquals("ask", did.last()) }
+        .say("000002 3000").then(credit, "000005 deadbeef 00") { assertEquals("send 3000", did.last()); nci.answered(hex("deadbeef")) }
+        .say("000002 30ff").then { nci.answered(null); assertEquals("ask", did.last()) }.then(credit) { nci.here(true) }.say("000002 5000", credit).then { assertEquals("ask", did.last()) }
         .say("21060101", "41060100", "61060201 00").say("210403 01 02 01", "41040100").then("610515 01 01 02 00 ff 01 0a 4400 04 01020304 01 00 00 00 00 00 00") { nci.here(true) }
         .then("61060203 02") { nci.lost(); assertEquals("look 7", did.last()) }.then { nci.lost() }.say("21060100", "41060100").then { assertEquals("look 0", did.last()); nci.found(Nci.Tag(Nci.A, hex("01020304"))) }.go()
 
     /** A card: whole commands; an empty one asks whether it is there. */
     @Test fun card() = looking().then("610520 01 02 04 00 ff 01 0d 4403 07 01020304050607 01 20 00 00 00 00 08 07 78808002 aabbcc") { nci.found(Nci.Tag(Nci.A, hex("01020304050607"), hex("4403"), 0x20, true, hex("aabbcc"))) }
-        .say("000003 00a404", credit).then("000002 9000") { assertEquals("send 00a404", did.last()); nci.answered(hex("9000")) }.say("000000", credit).then("000000") { assertEquals("ask", did.last()); nci.here(true) }
-        .say("100002 0102", credit).say("000001 03", credit).then("1000ff" + "05".repeat(255), "000001 05") { assertEquals("send 010203", did.last()); nci.answered(ByteArray(256) { 5 }) }
+        .say("000003 00a404").then(credit, "000002 9000") { assertEquals("send 00a404", did.last()); nci.answered(hex("9000")) }.say("000000").then(credit, "000000") { assertEquals("ask", did.last()); nci.here(true) }
+        .say("100002 0102", credit).say("000001 03").then(credit, "1000ff" + "05".repeat(255), "000001 05") { assertEquals("send 010203", did.last()); nci.answered(ByteArray(256) { 5 }) }
         .say("211000", "41100100").then("61100103") { nci.here(false) }.go()
+
+    @Test fun bounds() = Talk()
+        .say("200285 01 3282" + "aa".repeat(130), "40020200 00")
+        .say("200285 01 3382" + "bb".repeat(130), "40020200 00")
+        .say("20030302 3233", "4003020a 00").go()
 
     @Test fun others() = looking().then { nci.found(Nci.Tag(Nci.V, ByteArray(8))) }.then("61051d 01 01 03 02 ff 01 12 01 10 0102030405060708 1112131415161718 02 01 01 00") { nci.found(Nci.Tag(Nci.F, hex("0102030405060708"), answer = hex("01020304050607081112131415161718"))) }
         .say("210804 ffff 00 00", "41080100", "610813 00 01 10 01020304050607081112131415161718").go()

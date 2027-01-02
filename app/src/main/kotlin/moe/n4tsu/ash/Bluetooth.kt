@@ -35,18 +35,21 @@ class Bluetooth private constructor(private val c: Context, own: String) : Radio
     private val pairing = HashSet<String>()
     private var searching = false; private var scanning = 0
     @Volatile private var stream: java.io.OutputStream? = null
+    private val writeLock = Any()
 
     init {
-        hci = Hci(this, "HarmonyOS", own, { Log.i(TAG, it) }) { b -> try { stream?.write(b) } catch (_: java.io.IOException) { } }
-        c.registerReceiver(object : BroadcastReceiver() { override fun onReceive(x: Context, i: Intent) { heard(i) } },
-            IntentFilter().apply { addAction(BluetoothDevice.ACTION_FOUND); addAction(BluetoothAdapter.ACTION_DISCOVERY_FINISHED); addAction(BluetoothDevice.ACTION_BOND_STATE_CHANGED); addAction(BluetoothA2dp.ACTION_CONNECTION_STATE_CHANGED) }, null, h, Context.RECEIVER_EXPORTED)
-        Thread({ while (true) ParcelFileDescriptor.adoptFd(Main.chipNext(0)).use { fd -> Log.i(TAG, "HarmonyOS has opened its Bluetooth"); stream = java.io.FileOutputStream(fd.fileDescriptor)
-            try { hci.run(java.io.BufferedInputStream(java.io.FileInputStream(fd.fileDescriptor))) } catch (_: java.io.IOException) { } finally { stream = null }; Log.i(TAG, "and closed it") } }, "msh-bt-hci").apply { isDaemon = true }.start()
+        hci = Hci(this, "HarmonyOS", own, { Log.i(TAG, it) }) { b -> synchronized(writeLock) { try { stream?.write(b) } catch (_: java.io.IOException) { } } }
+        val filter = IntentFilter().apply { addAction(BluetoothDevice.ACTION_FOUND); addAction(BluetoothAdapter.ACTION_DISCOVERY_FINISHED); addAction(BluetoothDevice.ACTION_BOND_STATE_CHANGED); addAction(BluetoothA2dp.ACTION_CONNECTION_STATE_CHANGED) }
+        val receiver = object : BroadcastReceiver() { override fun onReceive(x: Context, i: Intent) { heard(i) } }
+        if (Build.VERSION.SDK_INT >= 33) c.registerReceiver(receiver, filter, null, h, Context.RECEIVER_EXPORTED)
+        else @Suppress("UnspecifiedRegisterReceiverFlag") c.registerReceiver(receiver, filter, null, h)
+        Thread({ while (true) { val fd = ParcelFileDescriptor.adoptFd(Main.chipNext(0)); Log.i(TAG, "HarmonyOS has opened its Bluetooth"); synchronized(writeLock) { stream = java.io.FileOutputStream(fd.fileDescriptor) }
+            try { hci.run(java.io.BufferedInputStream(java.io.FileInputStream(fd.fileDescriptor))) } catch (_: java.io.IOException) { } finally { synchronized(writeLock) { stream = null }; try { fd.close() } catch (_: java.io.IOException) { } }; Log.i(TAG, "and closed it") } }, "msh-bt-hci").apply { isDaemon = true }.start()
     }
 
-    private fun go(what: String, f: () -> Unit) { h.post { try { f() } catch (e: SecurityException) { Log.w(TAG, "$what: no permission") } catch (e: RuntimeException) { Log.w(TAG, "$what: $e") } } }
+    private fun go(what: String, onError: (() -> Unit)? = null, f: () -> Unit) { h.post { try { f() } catch (e: SecurityException) { Log.w(TAG, "$what: no permission"); onError?.invoke() } catch (e: RuntimeException) { Log.w(TAG, "$what: $e"); onError?.invoke() } } }
     private fun on() = adapter?.isEnabled == true
-    private fun device(address: String, type: Int = 1): BluetoothDevice? = synchronized(near) { near[address] } ?: if (Build.VERSION.SDK_INT >= 33) adapter?.getRemoteLeDevice(address, type) else adapter?.getRemoteDevice(address)
+    private fun device(address: String, type: Int = 1): BluetoothDevice? = synchronized(near) { near[address] } ?: if (Build.VERSION.SDK_INT >= 33) adapter?.getRemoteLeDevice(address, type and 1) else adapter?.getRemoteDevice(address)
 
     // ---- BLE devices around ----
     private val results = object : ScanCallback() {
@@ -60,7 +63,7 @@ class Bluetooth private constructor(private val c: Context, own: String) : Radio
     private fun type(d: BluetoothDevice) = if (Build.VERSION.SDK_INT >= 35) (if (d.addressType == BluetoothDevice.ADDRESS_TYPE_PUBLIC) 0 else 1) else when (d.address[0]) { in '4'..'7', in 'C'..'F' -> 1; else -> 0 }
 
     // ---- classic devices around ----
-    override fun search(on: Boolean) = go("search") { searching = on; if (on) { if (!on() || adapter?.startDiscovery() != true) { searching = false; hci.searched() } } else adapter?.cancelDiscovery() }
+    override fun search(on: Boolean) = go("search", { if (on) { searching = false; hci.searched() } }) { searching = on; if (on) { if (!on() || adapter?.startDiscovery() != true) { searching = false; hci.searched() } } else adapter?.cancelDiscovery() }
     private fun classic(address: String) = synchronized(near) { near[address] } ?: adapter?.getRemoteDevice(address)
     override fun name(address: String): String? = try { classic(address)?.name } catch (_: SecurityException) { null }
     override fun bonded(address: String) = try { adapter?.bondedDevices?.any { it.address == address } == true } catch (_: SecurityException) { false }
@@ -70,7 +73,7 @@ class Bluetooth private constructor(private val c: Context, own: String) : Radio
             BluetoothAdapter.ACTION_DISCOVERY_FINISHED -> if (searching) { searching = false; hci.searched() }
             BluetoothA2dp.ACTION_CONNECTION_STATE_CHANGED -> if (d != null) when (i.getIntExtra(BluetoothProfile.EXTRA_STATE, 0)) { BluetoothProfile.STATE_CONNECTED -> { playing += d.address; told(d.address) }; BluetoothProfile.STATE_DISCONNECTED -> { playing -= d.address; told(d.address) } }
             BluetoothDevice.ACTION_BOND_STATE_CHANGED -> if (d != null && d.address in pairing) when (i.getIntExtra(BluetoothDevice.EXTRA_BOND_STATE, 0)) { BluetoothDevice.BOND_BONDED -> { pairing -= d.address; fresh = d.address; h.postDelayed({ fresh = null }, 20000); hci.paired(d.address, true) }; BluetoothDevice.BOND_NONE -> { pairing -= d.address; hci.paired(d.address, false) } } } }
-    override fun pair(address: String, classic: Boolean) = go("pair") { val d = if (classic) classic(address) else device(address); if (classic) adapter?.cancelDiscovery(); pairing += address; if (d == null || d.bondState != BluetoothDevice.BOND_BONDING && !d.createBond()) { pairing -= address; hci.paired(address, false) } }
+    override fun pair(address: String, classic: Boolean) = go("pair", { if (pairing.remove(address)) hci.paired(address, false) }) { val d = if (classic) classic(address) else device(address); if (classic) adapter?.cancelDiscovery(); pairing += address; if (d == null || d.bondState != BluetoothDevice.BOND_BONDING && !d.createBond()) { pairing -= address; hci.paired(address, false) } }
 
     // ---- headphones: Android's own, HarmonyOS is told about them ----
     private val playing = java.util.concurrent.ConcurrentHashMap.newKeySet<String>(); private var sound: BluetoothProfile? = null; @Volatile private var fresh: String? = null
@@ -108,7 +111,7 @@ class Bluetooth private constructor(private val c: Context, own: String) : Radio
 
     // ---- a BLE device's services ----
     /** One connection. Android does one thing at a time for it; the others wait in `jobs`. A job says whether Android has begun it. */
-    private inner class Peer(val address: String) : BluetoothGattCallback() { var g: BluetoothGatt? = null; private val jobs = ArrayDeque<Pair<() -> Boolean, () -> Unit>>(); private var busy = false; private var quiet = false; private var open = false
+    private inner class Peer(val address: String) : BluetoothGattCallback() { var g: BluetoothGatt? = null; private val jobs = ArrayDeque<Pair<() -> Boolean, () -> Unit>>(); private var busy = false; private var quiet = false; private var open = false; var mtuPending = false
         fun job(refused: () -> Unit, f: (BluetoothGatt) -> Boolean) { jobs += { g?.let(f) == true } to refused; next() }
         private fun next() { while (!busy) { val (f, no) = jobs.removeFirstOrNull() ?: return; if (f()) busy = true else no() } }
         private fun did() { busy = false; next() }
@@ -117,10 +120,10 @@ class Bluetooth private constructor(private val c: Context, own: String) : Radio
         fun put(x: BluetoothGatt, t: BluetoothGattCharacteristic, v: ByteArray, answer: Boolean): Boolean { val how = if (answer) BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT else BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE; quiet = !answer
             return if (Build.VERSION.SDK_INT >= 33) x.writeCharacteristic(t, v, how) == BluetoothStatusCodes.SUCCESS else { t.writeType = how; @Suppress("DEPRECATION") t.value = v; @Suppress("DEPRECATION") x.writeCharacteristic(t) } }
         fun put(x: BluetoothGatt, t: BluetoothGattDescriptor, v: ByteArray): Boolean { quiet = false; return if (Build.VERSION.SDK_INT >= 33) x.writeDescriptor(t, v) == BluetoothStatusCodes.SUCCESS else { @Suppress("DEPRECATION") t.value = v; @Suppress("DEPRECATION") x.writeDescriptor(t) } }
-        override fun onConnectionStateChange(x: BluetoothGatt, status: Int, state: Int) { if (state == BluetoothProfile.STATE_CONNECTED) { if (!x.discoverServices()) x.disconnect() } else if (state == BluetoothProfile.STATE_DISCONNECTED) { Log.i(TAG, "a device has gone: $status"); x.close(); if (peers[address] === this) peers -= address; hci.gone(address) } }
-        override fun onServicesDiscovered(x: BluetoothGatt, status: Int) { if (open) return; if (status != 0) { x.disconnect(); return }; open = true
+        override fun onConnectionStateChange(x: BluetoothGatt, status: Int, state: Int) { if (state == BluetoothProfile.STATE_CONNECTED) { try { if (!x.discoverServices()) x.disconnect() } catch (_: SecurityException) { try { x.close() } catch (_: RuntimeException) { }; if (peers[address] === this) peers -= address; hci.gone(address) } } else if (state == BluetoothProfile.STATE_DISCONNECTED) { Log.i(TAG, "a device has gone: $status"); try { x.close() } catch (_: RuntimeException) { }; if (peers[address] === this) peers -= address; hci.gone(address) } }
+        override fun onServicesDiscovered(x: BluetoothGatt, status: Int) { if (open) return; if (status != 0) { try { x.disconnect() } catch (_: RuntimeException) { try { x.close() } catch (_: RuntimeException) { }; if (peers[address] === this) peers -= address; hci.gone(address) }; return }; open = true
             hci.connected(address, x.services.map { s -> Gatt.Service(s.uuid, s.characteristics.map { k -> Gatt.Characteristic(k.uuid, k.properties, k.descriptors.map { it.uuid }) }) }) }
-        override fun onMtuChanged(x: BluetoothGatt, mtu: Int, status: Int) { if (!open) return; hci.sized(address, if (status == 0) mtu else 23); did() }
+        override fun onMtuChanged(x: BluetoothGatt, mtu: Int, status: Int) { if (!open || !mtuPending) return; mtuPending = false; hci.sized(address, if (status == 0) mtu else 23); did() }
         override fun onCharacteristicRead(x: BluetoothGatt, t: BluetoothGattCharacteristic, v: ByteArray, status: Int) { hci.value(address, status, v); did() }
         override fun onDescriptorRead(x: BluetoothGatt, t: BluetoothGattDescriptor, status: Int, v: ByteArray) { hci.value(address, status, v); did() }
         override fun onCharacteristicChanged(x: BluetoothGatt, t: BluetoothGattCharacteristic, v: ByteArray) { place(t)?.let { hci.changed(address, it, v) } }
@@ -131,10 +134,10 @@ class Bluetooth private constructor(private val c: Context, own: String) : Radio
         override fun onCharacteristicWrite(x: BluetoothGatt, t: BluetoothGattCharacteristic, status: Int) { if (!quiet) hci.written(address, status); did() }
         override fun onDescriptorWrite(x: BluetoothGatt, t: BluetoothGattDescriptor, status: Int) { hci.written(address, status); did() } }
 
-    override fun connect(address: String, type: Int) = go("connect") { val d = device(address, type); val p = Peer(address); peers.put(address, p)?.g?.close(); p.g = if (on()) d?.connectGatt(c, false, p, BluetoothDevice.TRANSPORT_LE, BluetoothDevice.PHY_LE_1M_MASK, h) else null; if (p.g == null) { peers -= address; hci.gone(address) } }
+    override fun connect(address: String, type: Int) = go("connect", { peers.remove(address)?.g?.close(); hci.gone(address) }) { val d = device(address, type); val p = Peer(address); peers.put(address, p)?.g?.close(); p.g = if (on()) d?.connectGatt(c, false, p, BluetoothDevice.TRANSPORT_LE, BluetoothDevice.PHY_LE_1M_MASK, h) else null; if (p.g == null) { peers -= address; hci.gone(address) } }
     override fun disconnect(address: String) = go("disconnect") { peers.remove(address)?.g?.let { it.disconnect(); it.close() } }
-    private fun job(address: String, refused: () -> Unit, f: Peer.(BluetoothGatt) -> Boolean) = go("device") { val p = peers[address]; if (p == null) refused() else p.job(refused) { try { p.f(it) } catch (e: RuntimeException) { Log.w(TAG, "device: $e"); false } } }
-    override fun mtu(address: String, size: Int) = job(address, { hci.sized(address, 23) }) { it.requestMtu(size) }
+    private fun job(address: String, refused: () -> Unit, f: Peer.(BluetoothGatt) -> Boolean) = go("device", refused) { val p = peers[address]; if (p == null) refused() else p.job(refused) { try { p.f(it) } catch (e: RuntimeException) { Log.w(TAG, "device: $e"); false } } }
+    override fun mtu(address: String, size: Int) = job(address, { peers[address]?.mtuPending = false; hci.sized(address, 23) }) { mtuPending = true; val ok = it.requestMtu(size); if (!ok) mtuPending = false; ok }
     override fun read(address: String, at: Gatt.Place) = job(address, { hci.value(address, REFUSED, ByteArray(0)) }) { g -> val t = characteristic(at); if (at.descriptor < 0) t != null && g.readCharacteristic(t) else t?.descriptors?.getOrNull(at.descriptor)?.let { g.readDescriptor(it) } == true }
     override fun write(address: String, at: Gatt.Place, value: ByteArray, answer: Boolean) = job(address, { if (answer) hci.written(address, REFUSED) }) { g -> val t = characteristic(at); if (at.descriptor < 0) t != null && put(g, t, value, answer) else t?.descriptors?.getOrNull(at.descriptor)?.let { put(g, it, value) } == true }
     override fun listen(address: String, at: Gatt.Place, how: Int) = job(address, { hci.written(address, REFUSED) }) { g -> val t = characteristic(at); val s = t?.descriptors?.getOrNull(at.descriptor); t != null && s != null && g.setCharacteristicNotification(t, how != 0) && put(g, s, byteArrayOf(how.toByte(), 0)) }

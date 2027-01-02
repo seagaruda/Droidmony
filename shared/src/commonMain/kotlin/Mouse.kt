@@ -10,6 +10,8 @@ object Mouse {
         val mm = hypot(mm(width, dots), mm(height, dots)); val inches = mm / 25.4
         return hypot(width.toDouble(), height.toDouble()) / inches * factor(inches.toInt())
     }
+    /** The dots that one step makes on another screen, with the number for the first one. */
+    fun gain(width: Int, height: Int, dots: Int, standard: Double) = standard(width, height, dots) / standard
     /** The size that drivers/display/composer.cc tells HarmonyOS: whole millimetres. */
     private fun mm(n: Int, dots: Int) = (n * 254 / (dots * 10)).toDouble()
     private fun factor(inches: Int) = when { inches <= 0 -> 1.0; inches < 8 -> .7; inches < 18 -> 1.0; inches < 27 -> 1.2; inches < 55 -> 1.6; else -> 2.4 }

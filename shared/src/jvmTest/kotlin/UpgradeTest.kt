@@ -131,6 +131,28 @@ class UpgradeTest {
         }
     }
 
+    /** The desktop on a monitor gets the monitor's scale, on a computer and on a tablet that turns into one; a library that looks different stays as it is. */
+    @Test fun monitorScale() {
+        fun code(vararg x: Int) = java.nio.ByteBuffer.allocate(4 * x.size).order(java.nio.ByteOrder.LITTLE_ENDIAN).apply { x.forEach { putInt(it) } }.array()
+        val call = 0x94000010.toInt(); val nop = 0xd503201f.toInt()
+        fun sets(desktop: Int) = code(0xbd46a6c0.toInt(), 0x1e200940, call, 0x1e204120, 0xaa1303e0.toInt(), call, desktop, 0xaa1303e0.toInt(), call, nop)
+        val other = code(nop, nop, call, 0x1e204120, 0xaa1303e0.toInt(), call, 0x1e204100, 0xaa1303e0.toInt(), call, nop); val theirs = sets(0x1e204100) + other + sets(0x1e204100); val ours = sets(0x1e204140) + other + sets(0x1e204140)
+        val p = "system/lib64/platformsdk/libscreen_session_manager.z.so"; val one = sets(0x1e204100) + other
+        for (kind in listOf("phone", "tablet", "pc")) { val c = firmware("scale-$kind"); c.put("root/$p", "").writeBytes(theirs); Firmware.adjust(c, kind, old); repeat(2) { assertContentEquals(if (kind == "pc") ours else theirs, File(c, "root/$p").readBytes()); Firmware.overlay(c, kind, null, false, mine = old) } }
+        val t = firmware("scale-turns"); t.put("root/$p", "").writeBytes(theirs); t.put("root/sys_prod/etc/param/hw_defaults.para", "const.window.support_window_pcmode_switch=true\n"); Firmware.adjust(t, "tablet", old); assertContentEquals(ours, File(t, "root/$p").readBytes())
+        val c = firmware("scale-one"); c.put("root/$p", "").writeBytes(one); Firmware.adjust(c, "pc", old); assertContentEquals(one, File(c, "root/$p").readBytes()); assertFalse(Firmware.monitorScale(ByteArray(3)))
+    }
+
+    @Test fun pointerSize() {
+        fun code(vararg x: Long) = java.nio.ByteBuffer.allocate(4 * x.size).order(java.nio.ByteOrder.LITTLE_ENDIAN).apply { x.forEach { putInt(it.toInt()) } }.array()
+        val nop = 0xd503201f; val pad = code(nop, nop, nop, nop, nop, nop, nop, nop); val asks = code(0x39405ec9, 0x35000949, 0x910062c8, 0x08dffd08)
+        fun moves(log: Long) = code(0x52800081, 0xf90007e8, 0xb90003e9, log, 0xb9401315, 0xf900d674)
+        val theirs = pad + moves(0x94015736) + asks + pad; val ours = pad + moves(0x39005e61) + asks + pad
+        val p = "system/lib64/libcursor_drawing_adapter.z.so"
+        for (kind in listOf("phone", "tablet", "pc")) { val c = firmware("pointer-$kind"); c.put("root/$p", "").writeBytes(theirs); Firmware.adjust(c, kind, old); repeat(2) { assertContentEquals(if (kind == "pc") ours else theirs, File(c, "root/$p").readBytes()); Firmware.overlay(c, kind, null, false, mine = old) } }
+        for (x in listOf(pad + asks + pad, pad + moves(0x94015736) + pad, theirs + theirs, ByteArray(3))) { val b = x.copyOf(); assertFalse(Firmware.pointerSize(b)); assertContentEquals(x, b) }
+    }
+
     @Test fun tablet() {
         fun of(name: String, type: String): String { val r = File(d, "kind-$name"); r.put("sys_prod/etc/param/hw_defaults.para", "const.a=1\nconst.product.devicetype=$type\n"); r.put("system/etc/param/ohos.para", "const.product.devicetype=default\n"); return Firmware.kind(r) }
         assertEquals(listOf("tablet", "phone", "pc", "phone"), listOf(of("t", "tablet"), of("p", "phone"), of("c", "2in1"), of("x", "tv")))

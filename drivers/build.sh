@@ -4,7 +4,7 @@
 set -e; cd "$(dirname "$0")/.."; . tools/env.sh; need "the headers" "$SYSROOT/include"; need "Vulkan's headers" "$SYSROOT/vulkan"
 S=$SYSROOT; O=build/vendor/lib64; T=build/o/drivers; mkdir -p $O/passthrough/indirect $O/hw $T
 H="-target aarch64-linux-musl -nostdinc -isystem $S/cl -isystem $S/include -fno-stack-protector"; X="-target aarch64-linux-musl -nostdinc -nostdinc++ -isystem $S/cl -isystem $S/include"
-F="clang++ $X -I$S/vulkan -Idrivers -Iprotocol -march=armv8.2-a -mno-outline-atomics -O2 -fPIC -fno-exceptions -fno-rtti -fno-stack-protector -fno-threadsafe-statics -fvisibility=hidden -std=c++20 -Wall -Wno-unused -Wno-missing-field-initializers -Wno-parentheses"
+F="clang++ $X -I$S/vulkan -Idrivers -Iprotocol -march=armv8-a -mno-outline-atomics -O2 -fPIC -fno-exceptions -fno-rtti -fno-stack-protector -fno-threadsafe-statics -fvisibility=hidden -std=c++20 -Wall -Wno-unused -Wno-missing-field-initializers -Wno-parentheses"
 L="$LINK -shared -s -Bsymbolic --eh-frame-hdr -z max-page-size=16384"
 
 # empty libraries with the names the drivers use
@@ -46,11 +46,13 @@ for x in hal:libwifi_hal_hw wpa:libwpa; do s=${x%%:*}; d=${x#*:}.z.so; $F -c dri
 $F -c drivers/sim/ril.cc -o $T/ril.o; $L -soname libmsh_ril.z.so --no-undefined $T/ril.o $T/libhilog.so $S/lib/libc.so -o $O/libmsh_ril.z.so
 $F -c drivers/camera/camera.cc -o $T/camera.o; $L -soname libdistributed_camera_host_config.z.so --no-undefined $T/camera.o $T/libhdf_host.z.so $T/libhdf_ipc_adapter.z.so $T/libhdf_utils.z.so $T/libhilog.so $S/lib/libc.so -o $O/libdistributed_camera_host_config.z.so
 
-# small programs: hdfload asks for the camera host at every start, msh_zone keeps time zone and battery, msh_follow the network, msh_notes the notifications
+# small programs: hdfload asks for the camera host at every start, msh_zone keeps time zone and battery, msh_follow the network, msh_notes the notifications, msh_calls the calls, msh_clip the clipboard
 printf '.text\n.globl _start\n_start: mov x29,#0\nmov x30,#0\nldr x1,[sp]\nadd x2,sp,#8\nadrp x0,main\nadd x0,x0,:lo12:main\nmov x3,#0\nmov x4,#0\nmov x5,#0\nbl __libc_start_main\n' > $T/start.s; clang -target aarch64-linux-musl -c $T/start.s -o $T/start.o
 program() { clang $H -O1 -fPIC -Wall -Wno-empty-body -c drivers/helpers/$1.c -o $T/$1.o; $LINK -pie -s -dynamic-linker /lib/ld-musl-aarch64.so.1 $T/start.o $T/$1.o $3 $S/lib/libc.so -o build/$2; }
 program hdfload hdfload $T/libhdi.z.so; program zone msh_zone; program follow msh_follow
 $F -c drivers/helpers/notes.cc -o $T/notes.o; $LINK -pie -s -dynamic-linker /lib/ld-musl-aarch64.so.1 $T/start.o $T/notes.o $S/lib/libc.so -o build/msh_notes
+$F -c drivers/helpers/clip.cc -o $T/clip.o; $LINK -pie -s -dynamic-linker /lib/ld-musl-aarch64.so.1 $T/start.o $T/clip.o $S/lib/libc.so -o build/msh_clip
+$F -c drivers/helpers/calls.cc -o $T/calls.o; $LINK -pie -s -dynamic-linker /lib/ld-musl-aarch64.so.1 $T/start.o $T/calls.o $S/lib/libc.so -o build/msh_calls
 
 # the developer mode's switch, and what the firmware's own recovery program finds instead of a device
 clang $H -O1 -fPIC -fvisibility=hidden -Wall -c chip/teec.c -o $T/teec.o; $LINK -shared -s -z max-page-size=16384 -soname libteec.so --no-undefined $T/teec.o $S/lib/libc.so -o build/libteec.so

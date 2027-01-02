@@ -39,6 +39,7 @@ final class HotspotSync implements AutoCloseable, TetheringManager.TetheringEven
     private IPrivilegedService watching;
     private long retryAfter;
     private volatile Thread config;
+    private LocalServerSocket serverSocket;
     private Hotspot.Start starting;
 
     // The guest sharing service writes these two flags before notifying Settings.
@@ -77,21 +78,28 @@ final class HotspotSync implements AutoCloseable, TetheringManager.TetheringEven
         monitorClients();
     }
 
-    private void stopClients() {
+    private IPrivilegedService takeWatched() {
         subscription = null;
         new File(net.out, "hotspot_clients").delete();
-        if (watching == null) return;
-        try { watching.watchHotspotClients(null); }
-        catch (RemoteException | RuntimeException ignored) { }
+        IPrivilegedService old = watching;
         watching = null;
+        return old;
+    }
+
+    private void unwatch(IPrivilegedService old) {
+        if (old == null) return;
+        try { net.scanBg.execute(() -> {
+            try { old.watchHotspotClients(null); }
+            catch (RemoteException | RuntimeException ignored) { }
+        }); } catch (RuntimeException ignored) { }
     }
 
     // Binding can take seconds. Keep network callbacks and the AP switch independent.
     synchronized void monitorClients() {
         if (closed) return;
-        if (watching != null && !watching.asBinder().isBinderAlive()) stopClients();
+        if (watching != null && !watching.asBinder().isBinderAlive()) unwatch(takeWatched());
         if (!state.getSharing()) {
-            if (subscription != null) stopClients();
+            if (subscription != null) unwatch(takeWatched());
             retryAfter = 0;
             return;
         }
@@ -100,7 +108,7 @@ final class HotspotSync implements AutoCloseable, TetheringManager.TetheringEven
             private final Hotspot.Clients clients = state.new Clients();
             @Override protected void onReceiveResult(int n, Bundle data) {
                 synchronized (HotspotSync.this) {
-                    if (subscription != this || !net.syncEnabled()) return;
+                    if (subscription != this || !net.syncReady()) return;
                     String value;
                     if (n == HotspotControl.LEASES && data != null) {
                         HashMap<String, Hotspot.Lease> leases = new HashMap<>();
@@ -120,20 +128,29 @@ final class HotspotSync implements AutoCloseable, TetheringManager.TetheringEven
         subscription = receiver;
         net.scanBg.execute(() -> {
             IPrivilegedService svc = ShizukuBridge.INSTANCE.withService(service -> service);
+            boolean ok = svc != null && net.syncEnabled();
+            boolean registered = false;
+            if (ok) {
+                try { registered = svc.watchHotspotClients(receiver); }
+                catch (RemoteException | RuntimeException ignored) { }
+            }
+            boolean undo = false;
             synchronized (this) {
-                if (subscription != receiver) return;
-                if (svc != null && net.syncEnabled()) {
-                    try {
-                        if (svc.watchHotspotClients(receiver)) {
-                            watching = svc;
-                            return;
-                        }
-                    } catch (RemoteException | RuntimeException ignored) { }
+                if (subscription != receiver) {
+                    undo = registered;
+                } else if (registered) {
+                    watching = svc;
+                    return;
+                } else {
+                    // A rejected registration must not look like a live subscription.
+                    // Let a later radio update retry without binding on every scan.
+                    subscription = null;
+                    retryAfter = SystemClock.elapsedRealtime() + 15000;
                 }
-                // A rejected registration must not look like a live subscription.
-                // Let a later radio update retry without binding on every scan.
-                subscription = null;
-                retryAfter = SystemClock.elapsedRealtime() + 15000;
+            }
+            if (undo) {
+                try { svc.watchHotspotClients(null); }
+                catch (RemoteException | RuntimeException ignored) { }
             }
         });
     }
@@ -142,14 +159,19 @@ final class HotspotSync implements AutoCloseable, TetheringManager.TetheringEven
         return Hotspot.Companion.configRequested(net.conf, android.os.Build.VERSION.SDK_INT) && net.syncEnabled();
     }
 
+    private boolean wantsConfigLocked() {
+        return Hotspot.Companion.configRequested(net.conf, android.os.Build.VERSION.SDK_INT) && net.syncReady();
+    }
+
     // Do not wait for the next signal-strength update or do file I/O on the UI
     // thread. A delayed request must not reach a new opt-in or a closed server.
     void foreground() {
         Thread current = config;
         if (current == null) return;
         ForkJoinPool.commonPool().execute(() -> {
+            boolean want = wantsConfig();
             synchronized (this) {
-                if (config == current && starting == null && wantsConfig()) refreshConfig();
+                if (config == current && starting == null && want) refreshConfig();
             }
         });
     }
@@ -159,6 +181,11 @@ final class HotspotSync implements AutoCloseable, TetheringManager.TetheringEven
         if (value != null && !closed) Net.write(net.out, "hotspot", value);
     }
 
+    private static void closeServer(LocalServerSocket s) {
+        if (s == null) return;
+        try { s.close(); } catch (IOException ignored) { }
+    }
+
     // Only the address goes in /dev/msh. Keep the password out of files, network
     // snapshots and logs. Each run and each opt-in gets a new endpoint.
     synchronized void monitorConfig() {
@@ -166,7 +193,10 @@ final class HotspotSync implements AutoCloseable, TetheringManager.TetheringEven
         if (closed || !Hotspot.Companion.configRequested(net.conf, android.os.Build.VERSION.SDK_INT)) {
             if (config == null) return;
             config = null;
+            LocalServerSocket s = serverSocket;
+            serverSocket = null;
             notifyAll();
+            closeServer(s);
             new File(net.out, "hotspot_config").delete();
             refreshConfig();
         } else if (config == null) {
@@ -255,29 +285,39 @@ final class HotspotSync implements AutoCloseable, TetheringManager.TetheringEven
         byte[] previous = null;
         Hotspot.Names names = new Hotspot.Names();
         try (LocalServerSocket server = new LocalServerSocket(address)) {
-            synchronized (this) {
-                if (config != me || !wantsConfig()) return;
-                Files.writeString(net.out.toPath().resolve("hotspot_config"), "sync=" + address + "\n",
-                        StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS);
-                refreshConfig();
-            }
-            StructPollfd fd = new StructPollfd();
-            fd.fd = server.getFileDescriptor();
-            fd.events = (short) OsConstants.POLLIN;
-            StructPollfd[] poll = {fd};
-            while (config == me) {
-                if (Os.poll(poll, 2000) <= 0) continue;
-                try (LocalSocket socket = server.accept()) {
-                    int peer = follower(socket);
-                    if (peer < 0 || config != me || !wantsConfig()) continue;
-                    if (peer != pid) {
-                        previous = null;
-                        names = new Hotspot.Names();
+            try {
+                synchronized (this) {
+                    if (config != me || !wantsConfigLocked()) return;
+                    Path cfg = net.out.toPath().resolve("hotspot_config");
+                    if (Files.isSymbolicLink(cfg)) return;
+                    Files.deleteIfExists(cfg);
+                    serverSocket = server;
+                    Files.writeString(cfg, "sync=" + address + "\n",
+                            StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS);
+                    refreshConfig();
+                }
+                StructPollfd fd = new StructPollfd();
+                fd.fd = server.getFileDescriptor();
+                fd.events = (short) OsConstants.POLLIN;
+                StructPollfd[] poll = {fd};
+                while (config == me) {
+                    if (Os.poll(poll, 2000) <= 0) continue;
+                    try (LocalSocket socket = server.accept()) {
+                        int peer = follower(socket);
+                        if (peer < 0 || config != me || !wantsConfig()) continue;
+                        if (peer != pid) {
+                            previous = null;
+                            names = new Hotspot.Names();
+                        }
+                        pid = peer;
+                        previous = exchange(socket, previous, names);
+                    } catch (IOException ignored) {
+                        // Keep the last confirmed revision through a short AP restart.
                     }
-                    pid = peer;
-                    previous = exchange(socket, previous, names);
-                } catch (IOException ignored) {
-                    // Keep the last confirmed revision through a short AP restart.
+                }
+            } finally {
+                synchronized (this) {
+                    if (serverSocket == server) serverSocket = null;
                 }
             }
         } catch (IOException | ErrnoException | RuntimeException ignored) {
@@ -321,10 +361,11 @@ final class HotspotSync implements AutoCloseable, TetheringManager.TetheringEven
     }
 
     int change(boolean enable) {
+        if (!net.syncEnabled()) return -2;
         Thread server;
         boolean check;
         synchronized (this) {
-            if (closed || !net.syncEnabled()) return -2;
+            if (closed || !net.syncReady()) return -2;
             switch (state.request(enable, SystemClock.elapsedRealtime())) {
                 case RECONCILE:
                     publish(state.retry());
@@ -334,31 +375,34 @@ final class HotspotSync implements AutoCloseable, TetheringManager.TetheringEven
                 case REQUEST: break;
             }
             server = config;
-            check = enable && wantsConfig();
+            check = enable && wantsConfigLocked();
         }
         byte[] expected = check ? beforeStart(server) : null;
-        Integer changed = check && expected == null ? Integer.valueOf(-1) : ShizukuBridge.INSTANCE.withService(service -> {
-            if (check && (config != server || !wantsConfig())) return -2;
+        if (check && expected == null) Log.w("msh.ap", "Starting hotspot without config sync");
+        Integer changed = ShizukuBridge.INSTANCE.withService(service -> {
+            if (check && expected != null && (config != server || !wantsConfig())) return -2;
             try { return net.syncEnabled() ? service.setWifiHotspot(enable, expected) : -2; }
             catch (android.os.RemoteException e) { return -1; }
         });
         int result = changed == null ? -2 : changed;
         synchronized (this) {
             publish(state.completed(enable, result == 0));
-            monitorClients();
         }
+        monitorClients();
         return result;
     }
 
     @Override public void close() {
+        IPrivilegedService old;
         synchronized (this) {
             if (closed) return;
             closed = true;
             monitorConfig();
             new File(net.out, "hotspot").delete();
             new File(net.out, "hotspot_coex").delete();
-            stopClients();
+            old = takeWatched();
         }
+        unwatch(old);
         try { manager.unregisterTetheringEventCallback(this); }
         catch (RuntimeException ignored) { }
     }
