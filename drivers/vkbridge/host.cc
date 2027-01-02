@@ -438,9 +438,12 @@ struct Wire : Cursor {
         procs[op] = !p && alias ? find(alias) : p;
         return procs[op];
     }
+    // The driver has no such call. A command cannot say no: if it did, all that follows it in its command buffer would be lost, the end as well, and zink takes the device for lost then and never draws again. So only the command is left out
     int64_t missing(unsigned i) {
-        WARN("entry unavailable %s", opNames[i]);
-        return VK_ERROR_EXTENSION_NOT_PRESENT;
+        static std::atomic<unsigned> often[OP_Count];
+        const unsigned n = ++often[i];
+        if (n <= 3) WARN("entry unavailable %s", opNames[i]); else if (!(n & (n - 1))) WARN("entry unavailable %s (%u times by now)", opNames[i], n);
+        return strncmp(opNames[i], "vkCmd", 5) ? VK_ERROR_EXTENSION_NOT_PRESENT : VK_SUCCESS;
     }
     VkResult extensions(VkPhysicalDevice gpu, const char* layer, uint32_t* n, VkExtensionProperties* dst) {
         if (!n) return VK_ERROR_INITIALIZATION_FAILED;
