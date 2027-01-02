@@ -22,13 +22,14 @@ No other phone has been tried, and nobody has measured how fast it draws. Much o
 | `VK_EXT_provoking_vertex` (the driver 1.2.231) | zink would add a geometry shader to every draw, only so that flat colours come from a triangle's last corner. It does not here: they come from the first |
 | a vertex shader with eight attributes, as Skia draws rounded corners with | zink named the capability `ShaderLayer` for it, because the eighth attribute has the number that the layer has elsewhere. The driver then makes no pipeline (-1), and what is drawn with it is missing |
 | `vkCmdBindVertexBuffers2`, which came with extended dynamic state | zink bound the corners of every draw with it, dynamic state or not. The bridge had no such call to make, gave up the whole command buffer, and zink took the device for lost at the first draw and never drew again: every web page stayed black. Without dynamic state it is `vkCmdBindVertexBuffers` now, and the bridge leaves out only the one command that a driver does not have |
+| indifference to a picture's layout, which Mesa's own drivers have | zink keeps every picture in the one layout that is good for all (`GENERAL`), as it does on an Adreno. The web engine draws tiles in one thread and puts them together in another, and zink, which counts for both together, let the second read a tile in a layout that it was not in |
 | anything known about files for work that waits for a later signal | HarmonyOS waits for each picture until Android has shown it. That costs smoothness |
 
 This driver has no extended dynamic state either, and zink's way for that is hardly taken anywhere else. It read past the end of an array for strips, fans and patches (`zink_draw.cpp`), and a depth test that always passes stayed a "less or equal" after the first draw (`zink_state.c`).
 
 **OpenGL ES** was tried with Khronos' conformance tests ([dEQP](https://github.com/KhronosGroup/VK-GL-CTS)) over the bridge, on a computer, with a software driver that has what the one of the Mate 60 Pro has and nothing else: all 17 165 cases of OpenGL ES 2, all 44 805 of OpenGL ES 3, every third of the 37 802 of OpenGL ES 3.1. None of them ended the program. What fails is what this driver cannot do: transform feedback (and what is tested with it), a colour for the border of a picture read with `textureGather`, divisors above 1, flat colours from the last corner, wide lines to the letter. The phone's own compiler and GPU were not asked by that, and that software driver still had the calls of extensions it did not name: the missing `vkCmdBindVertexBuffers2` went unnoticed. A driver for such tests has to hide the calls, too.
 
-HarmonyOS is not told that the GPU is HUAWEI's: it is made for that GPU with HUAWEI's own driver, and might count on more than Android's has.
+HarmonyOS is not told that the GPU is HUAWEI's: it is made for that GPU with HUAWEI's own driver, and might count on more than Android's has. It hears of a `PowerVR D-Series (Android GPU 910)`, as with a Pixel 10. The name matters: told to draw with Vulkan, the web engine ends the program if a GPU with PowerVR's number has another one.
 
 Video and camera pictures have no format that both sides know. They are given to the driver as a linear image. The app asks the driver how long it makes the rows of one and at what addresses it puts the second plane, and HarmonyOS' allocator does the same (`uv_at` in `drivers/link.h`): the Maleoon reads the colours from the next multiple of 4096 bytes behind the brightness, whatever lies there. A film of 1260x2844, the one of the start, had them 2048 bytes before that, and a green stripe from top to bottom. The driver 1.2.231 does not say what such a buffer is good for (-1000072003) if it is asked for the format as well, which plain bytes do not have.
 
@@ -53,13 +54,17 @@ Droidmony's exported logs have it all. `gpu.log` is new, and is written even whe
 | `memory used together: cached and coherent` | the fastest way works; `NOT possible, everything is copied`: the slow one |
 | `GPU Maleoon 910 (vendor=0x19e5 ...) ... lent=1` | the driver was opened, and gets lent buffers |
 | `buffer 1260x2720, Android's format 1 ...: imported (0)` | a buffer of HarmonyOS' has reached the driver; `NOT imported (-1000072003)`: the driver does not take it |
+| `draws for com.huawei.hmos.browser (8129)` | the program of HarmonyOS' that this worker (`vk` and its number) draws for |
 | `first picture: 1 layers` | HarmonyOS' picture is on its way to the panel |
+| `look 57, layer 0 of 2: ...: ffffffff ...` | one layer lies under another (a web page, a film), and this is what each of them holds at 24 places of the screen, four across and six down: red, green, blue, alpha. Where a page is black, either its own layer is (`000000ff`), or the one over it has no hole there (an alpha that is not `00`) |
 | `linear image ... which does NOT fit` | a video picture will be skewed, or show a margin or a green stripe |
 | `shader NOT taken`, `graphics pipeline NOT made` | the driver's compiler does not know what the shader asks for; the numbers are SPIR-V's capabilities. The first three pipelines are written down, too (lines `spv ...`) |
 | `the corners of a geometry or tessellation shader are gathered in a block` | a shader was rewritten before the compiler got it |
 | `the phone's shader compiler ended with signal 11 at a graphics pipeline` | and the program went on; what this pipeline draws is missing. The lines `spv ...` after it are the shaders |
 | `entry unavailable vkCmd...` | the driver has no such command. It was left out, and something may be missing in the picture |
 | `worker ... ended by signal 11` | the driver crashed |
+
+With the parameter `msh.layers` set to `0` (the container's page, its parameters; it counts at once) render_service puts the layers together itself. If a black page appears then, it was lost on the way from its layer to the panel, and not while it was drawn.
 
 `/data/log/mesa.log` in the container (in the exported logs, too) says why a program of HarmonyOS' could not use the GPU.
 

@@ -1876,7 +1876,21 @@
        screen->info.have_KHR_external_memory_fd &&
        screen->info.have_EXT_external_memory_dma_buf &&
        screen->info.have_EXT_queue_family_foreign
-@@ -3892,10 +3895,16 @@
+@@ -3457,6 +3460,13 @@
+       screen->driver_workarounds.general_layout = screen->info.have_KHR_unified_image_layouts;
+       break;
+    }
++   /* HUAWEI's Maleoon over the bridge to Android's Vulkan (drivers/vkbridge, which gives it this name): the web engine draws its tiles in one
++    * context and puts them together in another, in a thread of its own. Who is bound to a resource is counted for both together, so a tile
++    * that is still bound to the framebuffer of the first was taken for a feedback loop in the second: read as if it were in the GENERAL
++    * layout, but without a barrier that brings it there. Turnip has done without other layouts all along.
++    */
++   if (strstr(screen->info.props.deviceName, "(Android GPU"))
++      screen->driver_workarounds.general_layout = true;
+ 
+    /* only these drivers were checked to not bias line and point draws in fill polygon mode */
+    switch (zink_driverid(screen)) {
+@@ -3892,10 +3902,16 @@
        goto fail;
     }
  
@@ -1894,7 +1908,7 @@
  
     if (zink_set_driver_strings(screen)) {
        mesa_loge("ZINK: failed to set driver strings\n");
-@@ -3984,6 +3993,12 @@
+@@ -3984,6 +4000,12 @@
  
     check_hic_shader_read(screen);
  

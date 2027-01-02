@@ -250,8 +250,11 @@ def walks():
         fields_here = params(t) if cm else fields(t)
         yield 'static void walk(Wire&w, ' + (cls(t) if cm else t) + '&a,bool output){'
         for p in fields_here:
-            for s in visitor(t, p, fields_here, cm):
+            lines = list(visitor(t, p, fields_here, cm))
+            for s in lines:
                 yield '    ' + s
+            if lines: # what comes next may count by this field, which without its copy still holds the other side's address
+                yield '    if(!w.ok)return;'
         yield '}'
     yield 'static void next(Wire&w,void*slot,bool output){'
     yield '    if(!w.more(slot))return;'

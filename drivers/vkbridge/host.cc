@@ -601,6 +601,7 @@ static void clamp(VkPhysicalDeviceProperties& p) {
     p.apiVersion = std::min(p.apiVersion, (uint32_t)VK_API_VERSION_1_3);
 }
 // HarmonyOS is made for HUAWEI's GPU with HUAWEI's own driver for HarmonyOS, and may count on what only that one has. It is not told whose GPU this is, but one that it has been seen to work with over the bridge.
+// The name has to fit the number: of a 0x1010 that is not called "PowerVR ?-Series" the web engine takes no Vulkan, and if it is told to draw with that (Settings.WEB) it ends at once.
 static constexpr uint32_t told(uint32_t vendor) { return vendor == huawei ? 0x1010 : vendor; }
 static void mask(VkPhysicalDeviceProperties& p) {
     if (p.vendorID != huawei) return;
@@ -608,7 +609,7 @@ static void mask(VkPhysicalDeviceProperties& p) {
     char number[16]{};
     unsigned n = 0;
     for (const char* c = p.deviceName; *c && n < 15; c++) if (*c >= '0' && *c <= '9') number[n++] = *c;
-    snprintf(p.deviceName, sizeof p.deviceName, "Android GPU %s", number);
+    snprintf(p.deviceName, sizeof p.deviceName, "PowerVR D-Series (Android GPU %s)", number);
 }
 static void after(Wire&, AGetPhysicalDeviceProperties& a, int64_t) { clamp(*a.pProperties); mask(*a.pProperties); }
 static void after(Wire&, AGetPhysicalDeviceProperties2& a, int64_t) { clamp(a.pProperties->properties); mask(a.pProperties->properties); }
@@ -711,7 +712,26 @@ static void after(Wire&, ACreateDevice& a, int64_t r) {
     }
 }
 #include "passes.h"
-static void before(Wire&, ADestroyDevice& a) { cache.stop(a.device); passes::gone(a.device); }
+static void lentGone(VkDevice);
+// What is known of a device or an instance goes before itself: the driver gives its address to the next one at once, which another thread may be making
+static void before(Wire& w, ADestroyDevice& a) {
+    cache.stop(a.device); passes::gone(a.device);
+    lentGone(a.device);
+    ++dispatchGeneration;
+    dropChildren(K_Unknown, 0, a.device, w.instance);
+    {
+        std::lock_guard g(configLock);
+        devConfigs.erase(a.device);
+    }
+    std::lock_guard guard(memoryLock);
+    for (auto it = allocations.begin(); it != allocations.end();) {
+        if (it->second.device == a.device) it = allocations.erase(it); else ++it;
+    }
+}
+static void before(Wire& w, ADestroyInstance&) {
+    ++dispatchGeneration;
+    dropChildren(K_Unknown, 0, nullptr, w.instance);
+}
 static void before(Wire& w, ACreatePipelineCache& a) {
     if (a.pCreateInfo && configOf(a.device).vendorID == huawei) vendorOf(a.pCreateInfo->pInitialData, a.pCreateInfo->initialDataSize, told(huawei), huawei);
 }
@@ -911,23 +931,6 @@ static void after(Wire& w, ADestroyDescriptorPool& a, int64_t) {
 static void after(Wire& w, AResetDescriptorPool& a, int64_t r) {
     if (!r) dropChildren(K_DescriptorSet, (uint64_t)a.descriptorPool, w.device, w.instance);
 }
-static void after(Wire& w, ADestroyDevice&, int64_t) {
-    lentGone(w.device);
-    ++dispatchGeneration;
-    dropChildren(K_Unknown, 0, w.device, w.instance);
-    {
-        std::lock_guard g(configLock);
-        devConfigs.erase(w.device);
-    }
-    std::lock_guard guard(memoryLock);
-    for (auto it = allocations.begin(); it != allocations.end();) {
-        if (it->second.device == w.device) it = allocations.erase(it); else ++it;
-    }
-}
-static void after(Wire& w, ADestroyInstance&, int64_t) {
-    ++dispatchGeneration;
-    dropChildren(K_Unknown, 0, nullptr, w.instance);
-}
 #include "host.inc"
 
 static bool run(Wire& w, int socket) {
@@ -998,6 +1001,17 @@ int main(int argc, char** argv) {
     prctl(PR_SET_NAME, "AndroidVk", 0, 0, 0);
     constexpr int ctrl = 3;
     fcntl(ctrl, F_SETFD, FD_CLOEXEC);
+    {
+        struct ucred peer{};
+        socklen_t size = sizeof peer;
+        char name[128]{}, file[40];
+        if (!getsockopt(ctrl, SOL_SOCKET, SO_PEERCRED, &peer, &size)) {
+            snprintf(file, sizeof file, "/proc/%d/cmdline", peer.pid);
+            const int fd = open(file, O_RDONLY | O_CLOEXEC);
+            if (fd >= 0) { if (read(fd, name, sizeof name - 1) < 0) name[0] = 0; close(fd); }
+            LOG("draws for %s (%d)", name[0] ? name : "?", peer.pid);
+        }
+    }
     if (!sendPacket(ctrl, {protocol, 0, 0, cache.dir >= 0 ? 1ull : 0ull}, {})) return 3;
     Packet p{};
     Files files;
