@@ -15,10 +15,11 @@ import androidx.compose.ui.unit.*
 // The devices round a container's last picture: drawn here line by line, nothing of it is HUAWEI's artwork and there is no logo on them.
 private val black = Color(0xff0b0b0d)
 private val metal = listOf(Color(0xfff4f5f7), Color(0xffa9adb5), Color(0xffdfe1e6), Color(0xff8f939c))
+private val space = listOf(Color(0xffb9bdc6), Color(0xff6b7079), Color(0xff9da2ac), Color(0xff51555e))
 private val gold = listOf(Color(0xfff7e6cd), Color(0xffb58f62), Color(0xffe9cda5), Color(0xff94714a))
 
 /** Which body a container has. */
-enum class Form { HAND, FOLD, TABLET, LAPTOP }
+enum class Form { HAND, FOLD, TABLET, EDGE, DESK, LAPTOP }
 
 private fun DrawScope.picture(p: ImageBitmap, at: RoundRect, dull: Float) = clipPath(Path().apply { addRoundRect(at) }) {
     val k = maxOf(at.width / p.width, at.height / p.height); val w = at.width / k; val h = at.height / k; val f = if (dull > 0) ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(1 - dull); val v = 1 - .35f * dull; for (y in 0..2) for (x in 0..2) this[y, x] *= v }) else null
@@ -29,7 +30,7 @@ private fun DrawScope.picture(p: ImageBitmap, at: RoundRect, dull: Float) = clip
 @Composable fun DeviceFrame(p: ImageBitmap?, shape: Form, grey: Boolean = false, live: IntSize? = null) { val w = live?.width ?: p!!.width; val h = live?.height ?: p!!.height; val ratio by animateFloatAsState(w.toFloat() / h, MaterialTheme.motionScheme.slowSpatialSpec(), label = "shape")
     val dull by animateFloatAsState(if (grey) 1f else 0f, MaterialTheme.motionScheme.slowEffectsSpec(), label = "grey"); var drawn by remember { mutableStateOf(false) }; if (live == null) drawn = false
     val inside = Inside(if (drawn) null else p, dull, drawn, live?.let { z -> { m -> Mirrored(z, m) { drawn = it } } })
-    when { shape == Form.LAPTOP && w > h -> LaptopFrame(inside, ratio.coerceIn(1f, 3f)); shape == Form.FOLD -> FoldFrame(inside, ratio.coerceIn(.35f, 2.9f)); shape == Form.TABLET -> TabletFrame(inside, ratio.coerceIn(.35f, 2.9f)); else -> HandFrame(inside, ratio.coerceIn(.35f, 2.9f)) } }
+    when { shape == Form.LAPTOP && w > h -> LaptopFrame(inside, ratio.coerceIn(1f, 3f)); shape == Form.FOLD -> FoldFrame(inside, ratio.coerceIn(.35f, 2.9f)); shape == Form.TABLET -> TabletFrame(inside, ratio.coerceIn(.35f, 2.9f)); shape == Form.EDGE || shape == Form.DESK -> EdgeFrame(inside, ratio.coerceIn(.35f, 2.9f), shape == Form.DESK); else -> HandFrame(inside, ratio.coerceIn(.35f, 2.9f)) } }
 /** What is on the screen: a picture, or a hole behind which HarmonyOS draws. */
 private class Inside(val p: ImageBitmap?, val dull: Float, val hole: Boolean, val screen: (@Composable (Modifier) -> Unit)?)
 /** The body, and in it the screen: `at` says where it is. */
@@ -90,3 +91,25 @@ private fun slab(l: Float, t: Float, r: Float, b: Float, c: Float) = Path().appl
         drawRoundRect(metal[3], Offset(k + w * .1f, 0f), Size(w * .115f, k * 2), CornerRadius(k * .7f)); drawRoundRect(metal[3], Offset(0f, k + w * .085f), Size(k * 2, w * .055f), CornerRadius(k * .7f))
         ring(slab(k, k, k + w, k + h, round), slab(k + r, k + r, k + w - r, k + h - r, round - r), a) }) { z ->
         val k = key.toPx(); val c = Offset(k + (z.width - k) / 2, k + rim.toPx() + edge.toPx() / 2); drawCircle(Color(0xff20242c), .75.dp.toPx(), c); drawCircle(Color(0xff3a4a68), .35.dp.toPx(), c) } }
+
+/**
+ * The MatePad Edge. As a tablet: a slab with a thin even edge. In PC mode it stands on its foot and the keyboard lies before it, with its keys and the touchpad; between the two it moves from one into the other.
+ * The measures are its own: 312 by 212 mm, a screen of 14.2 inches with 6 mm of black round it.
+ */
+@Composable private fun EdgeFrame(i: Inside, ratio: Float, desk: Boolean) { val slim = minOf(ratio, 1 / ratio); val stands by animateFloatAsState(if (desk && ratio > 1) 1f else 0f, MaterialTheme.motionScheme.slowSpatialSpec(), label = "desk"); val d = stands.coerceIn(0f, 1f)
+    val long = 96.dp * (1 - .13f * d); val rim = .85.dp; val e = rim + long * .0125f; val key = .8.dp; val high = (long - e * 2) * slim + e * 2 + key; val foot = 17.dp * d; val side = (96.dp - long) / 2
+    Turned(DpSize(96.dp, high + foot), ratio < 1, i, { _, x -> with(x) { RoundRect(Rect((side + e).toPx(), (key + e).toPx(), (side + long - e).toPx(), (high - e).toPx()), CornerRadius(long.toPx() * .016f)) } }, { z ->
+        val l = side.toPx(); val w = long.toPx(); val k = key.toPx(); val b = high.toPx(); val r = rim.toPx(); val round = w * .03f
+        if (d > 0) { // the keyboard, seen from before it and a little above: it grows wider towards the eye
+            val lip = 1.3.dp.toPx() * d; val t = b - 1.dp.toPx(); val n = z.height - lip; val in0 = l + w * .015f
+            fun x(u: Float, v: Float) = in0 * (1 - v) + (z.width - 2 * in0 * (1 - v)) * u
+            fun y(v: Float) = t + (n - t) * v
+            fun flat(u0: Float, v0: Float, u1: Float, v1: Float) = Path().apply { moveTo(x(u0, v0), y(v0)); lineTo(x(u1, v0), y(v0)); lineTo(x(u1, v1), y(v1)); lineTo(x(u0, v1), y(v1)); close() }
+            drawPath(flat(0f, 0f, 1f, 1f), Brush.verticalGradient(listOf(space[3], space[1], space[2]), t, n))
+            drawPath(Path().apply { addRoundRect(RoundRect(Rect(0f, n - .5f, z.width, z.height), CornerRadius.Zero, CornerRadius.Zero, CornerRadius(lip), CornerRadius(lip))) }, Brush.verticalGradient(listOf(space[0], space[3]), n, z.height))
+            drawPath(flat(0f, 0f, 1f, .09f), black); drawPath(flat(.035f, .14f, .965f, .64f), black)
+            val keys = Path(); for (row in 0..4) { val v = .165f + row * .094f; if (row == 4) for ((a, c) in listOf(.045f to .30f, .315f to .665f, .68f to .955f)) keys.addPath(flat(a, v, c, v + .066f)) else for (q in 0..12) keys.addPath(flat(.045f + q * .0702f, v, .045f + q * .0702f + .0585f, v + .066f)) }
+            drawPath(keys, Color(0xff3a3d45)); drawPath(flat(.32f, .70f, .68f, .97f), space[3].copy(alpha = .55f)) }
+        drawRoundRect(space[3], Offset(l + w * .07f, 0f), Size(w * .06f, k * 2), CornerRadius(k * .7f))
+        ring(slab(l, k, l + w, b, round), slab(l + r, k + r, l + w - r, b - r, round - r), Brush.linearGradient(space, Offset(l, k), Offset(l + w, b))) }) { _ ->
+        val c = Offset(side.toPx() + long.toPx() / 2, (key + rim).toPx() + (e - rim).toPx() / 2); drawCircle(Color(0xff2c3340), .45.dp.toPx(), c) } }

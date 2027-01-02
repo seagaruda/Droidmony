@@ -2,7 +2,7 @@
 #pragma once
 typedef __UINT64_TYPE__ u64; typedef __INT64_TYPE__ i64_; typedef __UINT32_TYPE__ u32; typedef __UINT8_TYPE__ u8;
 #define MSHDISP "/dev/unix/socket/mshdisp"
-enum { D_ALLOC=1, D_FREE, D_DISPLAY, D_SHOW, D_HELLO, D_VSYNC, D_DONE, D_AUDIO, D_VIDEO, D_POWER, D_CAMERA, D_MIC, D_PLAIN, D_VIBRATOR, D_LIGHT, D_SENSOR, D_WIFI, D_GPS, D_FAILED, D_VULKAN, D_PENDING, D_LENT, D_HOLD };  // D_CAMERA: CMsg (cam.h); D_VIBRATOR: VibMsg (vib.h); D_SENSOR: SenCmd/SenEv (sen.h); D_WIFI: WifiCmd (wifi.h); D_GPS: GpsCmd/GpsFix (gps.h); D_VULKAN: Android Vulkan bridge
+enum { D_ALLOC=1, D_FREE, D_DISPLAY, D_SHOW, D_HELLO, D_VSYNC, D_DONE, D_AUDIO, D_VIDEO, D_POWER, D_CAMERA, D_MIC, D_PLAIN, D_VIBRATOR, D_LIGHT, D_SENSOR, D_WIFI, D_GPS, D_BT, D_NFC, D_FAILED, D_VULKAN, D_PENDING, D_LENT, D_HOLD };  // D_CAMERA: CMsg (cam.h); D_VIBRATOR: VibMsg (vib.h); D_SENSOR: SenCmd/SenEv (sen.h); D_BT, D_NFC: a stream of HCI or NCI packets travels along; D_WIFI: WifiCmd (wifi.h); D_GPS: GpsCmd/GpsFix (gps.h); D_VULKAN: Android Vulkan bridge
 // D_POWER n: 0 HarmonyOS' screen is on, else off; D_LIGHT n: how bright HarmonyOS wants the panel; w: which screen
 // D_ALLOC w, h, fmt, usage: a buffer that Android can show. n: 0: with rows of `stride` bytes, room for `size` and D_META behind it, or none; 1: as Android's allocator likes it, the answer has its stride and size
 // D_DISPLAY n: which screen this connection is for, 0 the only one or the inner one of a phone that folds, 1 its outer one; fmt=1 waits for acknowledgements, fmt=2 requests a release sync_file via D_PENDING.
@@ -35,7 +35,7 @@ static inline u32 d_store(u32 f){ return f==19||f==20?1:d_android(f); }
 static inline bool d_screen(u32 fmt,u64 usage){ return d_android(fmt)&&!d_plain(usage)&&(usage&(1u<<6|1u<<10|1u<<8)); } // may be shown: memory for the screen, for composition or drawn by the GPU
 // sound: D_AUDIO w: Hz, h: channels, fmt: AAudio's format, stride: bytes per frame, n: frames per write -> the ring's file, size: its length. Samples start at 4096; counters are in frames and run over
 // D_MIC: like D_AUDIO the other way round, Android writes (wr) and HarmonyOS' driver reads (rd); tick changes when there is more
-struct DRing { u32 wr,rd,tick,cap,hw,dead,last,skip,skips,fill; }; // fill: so many frames the driver keeps in the ring, Android's side sets it; tick: changes when some were taken; hw: frames still inside Android; last: play the rest even if it is little; skip: throw away what is before
+struct DRing { u32 wr,rd,tick,cap,hw,dead,last,skip,skips,fill,loud; }; // loud: HarmonyOS' volume for headphones, 127 is full; fill: so many frames the driver keeps in the ring, Android's side sets it; tick: changes when some were taken; hw: frames still inside Android; last: play the rest even if it is little; skip: throw away what is before
 // video: D_VIDEO fmt: 0 H.264, 1 HEVC, 2 more: films are made, not shown, size: length of the memory for the bitstream (its file travels along) -> n: 0 when there is a decoder. From then on only VMsg, one answer each.
 enum { V_OPEN, V_IN, V_OUT, V_FLUSH, V_CLOSE, V_SHM, V_SET };            // V_OUT carries the file of the picture's memory
 // making films: V_IN carries the picture's file, V_OUT fills the shared memory (size, pts, flags: 1 key picture, 2 what goes before the first). V_SET: w, h, color: the pictures' format, size: bits per second,

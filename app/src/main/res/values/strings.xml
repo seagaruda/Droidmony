@@ -720,8 +720,6 @@
 
     <!-- ==== Over HarmonyOS' screen: menu, keyboard, upgrade, failure, sleep ==== -->
 
-    <string name="network_menu">Network</string>
-    <string name="off_menu">Off</string>
     <string name="all_about_this_container">All about this container</string>
     <string name="apps_files_system">Apps, files, system</string>
     <string name="switch_harmonyos_off">Switch HarmonyOS off?</string>
@@ -819,5 +817,7 @@
     <string name="this_name_is_reserved">%1$s is the name of Droidmony\'s own app</string>
     <string name="there_is_already_one">There is already something with this name</string>
     <string name="sync_hotspot">Sync personal hotspot (Shizuku)</string>
+    <string name="sync_hotspot_config">Sync hotspot settings both ways</string>
+    <string name="sync_hotspot_config_note">Changing the name, password or band here also changes the Android hotspot. A restart disconnects clients. Android takes priority on startup and if both sides change. HarmonyOS can show and keep the password even after sync is off.</string>
     <string name="sync_hotspot_note">Allow this container to control the Android hotspot and see connected devices’ names, IP addresses and MAC addresses when available. Android keeps its hotspot settings. Turning it off disconnects clients.</string>
 </resources>

@@ -26,6 +26,10 @@ $F -c drivers/display/motion.cc -o $T/motion.o; $L -soname libmsh_rotation.z.so 
 driver audio/audio libaudio_primary_impl.z.so
 driver vibrator/vibrator libhdi_vibrator_impl.z.so
 driver sensor/sensor libhdi_sensor_impl.z.so
+$F -c drivers/bluetooth/bt.cc -o $T/bt.o; $L -soname libbt_vendor.z.so --no-undefined $T/bt.o $T/libhilog.so $S/lib/libc.so -o $O/libbt_vendor.z.so
+$F -Idrivers/audio -c drivers/bluetooth/sound.cc -o $T/btsound.o; $L -soname libbluetooth_audio_session.z.so --no-undefined $T/btsound.o $T/libhilog.so $S/lib/libc.so -o $O/libbluetooth_audio_session.z.so
+$F -c drivers/nfc/nfc.cc -o $T/nfc.o; $L -soname libnfc_hal_impl_msh.z.so --no-undefined $T/nfc.o $T/libhilog.so $S/lib/libc.so -o $O/libnfc_hal_impl_msh.z.so
+$F -c drivers/nfc/chip.cc -o $T/chip.o; $L -soname libvendor_ext_nfc_service.z.so --no-undefined $T/chip.o $S/lib/libc.so -o $O/libvendor_ext_nfc_service.z.so
 $F -c drivers/gps/gnss.cc -o $T/gnss.o; $L -soname vendorGnssAdapter.so --no-undefined $T/gnss.o $T/libhilog.so $S/lib/libc.so -o $O/hw/vendorGnssAdapter.so
 driver video/omx passthrough/indirect/libOMX_Core.z.so
 # Keep the descriptor set in the SPIR-V and the pipeline layout in agreement.

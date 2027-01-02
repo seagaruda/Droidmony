@@ -701,8 +701,6 @@
 
     <!-- ==== Over HarmonyOS' screen: menu, keyboard, upgrade, failure, sleep ==== -->
 
-    <string name="network_menu">الشبكة</string>
-    <string name="off_menu">إيقاف</string>
     <string name="all_about_this_container">كل ما يخص هذه الحاوية</string>
     <string name="apps_files_system">التطبيقات، الملفات، النظام</string>
     <string name="switch_harmonyos_off">إيقاف تشغيل HarmonyOS؟</string>

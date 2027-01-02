@@ -8,9 +8,9 @@ English, Japanese and Chinese are all fine everywhere.
 |---|---|
 | a fault | [Issue: Something does not work](https://github.com/NarYuki/Droidmony/issues/new?template=1-bug.yml), with the logs |
 | a wish | [Issue: Request](https://github.com/NarYuki/Droidmony/issues/new?template=2-request.yml) |
-| tried it on a phone | [Issue: Report on a phone](https://github.com/NarYuki/Droidmony/issues/new?template=3-phone.yml) |
+| a problem on a phone | [Issue: Problem on a phone](https://github.com/NarYuki/Droidmony/issues/new?template=3-phone.yml) |
 | a translation | [docs/translating.md](docs/translating.md) |
-| a question | [Discussions](https://github.com/NarYuki/Droidmony/discussions) |
+| a question, or a phone that works normally | [Discussions](https://github.com/NarYuki/Droidmony/discussions) |
 | a security problem | [in private](SECURITY.md) |
 
 ## What happens to an issue
