@@ -19,7 +19,7 @@ jobs:
           R: ${{ github.repository }}
         run: |
           mkdir p; cd p
-          for a in 213:18392861125 228:18398423062; do curl -sSL -H "Authorization: Bearer $GH_TOKEN" -o "${a%%:*}.apk" "https://api.github.com/repos/$R/actions/artifacts/${a#*:}/zip"; done
+          for a in 228:18398423062 239:18443716151; do curl -sSL -H "Authorization: Bearer $GH_TOKEN" -o "${a%%:*}.apk" "https://api.github.com/repos/$R/actions/artifacts/${a#*:}/zip"; done
           sha256sum *.apk
           python3 - *.apk <<'PY'
           import hashlib, sys, zipfile
@@ -40,7 +40,7 @@ jobs:
           for i in $(seq 1 100); do [ "$("$A" shell getprop sys.boot_completed 2> /dev/null | tr -d '\r')" = 1 ] && { B=yes; break; }; sleep 4; done
           echo "up: $B"; [ $B = yes ] || { tail -25 /tmp/emu.log; exit 1; }
           P=moe.n4tsu.ash.maleoon; cd p
-          for n in 213 228; do echo "CASE $n: $("$A" install -r "$n.apk" 2>&1 | tail -1)"; "$A" shell dumpsys package $P | grep -m1 versionCode | tr -d '\r'
+          for n in 228 239; do echo "CASE $n: $("$A" install -r "$n.apk" 2>&1 | tail -1)"; "$A" shell dumpsys package $P | grep -m1 versionCode | tr -d '\r'
             "$A" logcat -c || true; "$A" shell am start -W -n $P/moe.n4tsu.ash.Home 2>&1 | tr -d '\r' | grep -E 'Status|Error|TotalTime' || true; sleep 15
             echo "alive: $("$A" shell pidof $P:home $P | tr -d '\r')"; "$A" logcat -d | grep -E 'FATAL EXCEPTION|AndroidRuntime.*(Exception|Error|at moe)|msh ' | head -12 | cut -c1-220 || true
             "$A" shell uiautomator dump /data/local/tmp/u.xml > /dev/null 2>&1 || true; "$A" shell cat /data/local/tmp/u.xml | grep -o 'text="[^"]\+"' | head -14 | tr '\n' ' '; echo; "$A" shell am force-stop $P; done
