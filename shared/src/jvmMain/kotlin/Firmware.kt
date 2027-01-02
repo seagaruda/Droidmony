@@ -92,6 +92,7 @@ object Firmware {
         Offer("matex7-7.0.0.130", "Mate X7", "7.0.0.130 SP6", "phone", "DEL-AL10", "$HOST/45/v3/np2msPOIRNaYir9iaWJM6A/full/update_full_base.zip", 15612782605, 19_500_000_000L to 17_000_000_000L),
         Offer("matebook-7.0.0.105", "MateBook Pro", "7.0.0.105 SP10", "pc", "HAD-W24", "$HOST/b3/v3/1T3Rl5lJSrmu4ysms3HOZw/full/update_full_base.zip", 11960779168),
         Offer("matepadair-7.0.0.130", "MatePad Air", "7.0.0.130 SP12", "tablet", "WKI-W10;WKI-W10G", "$HOST/22/v3/rhUs9CwYR0GsTP1D4ryFIg/full/update_full_base.zip", 9829385556),
+        Offer("matepadedge-7.0.0.130", "MatePad Edge", "7.0.0.130 SP12", "tablet", "QXS-W00;QXS-W10P", "$HOST/41/v3/gdyYu6EmR5KQt2jCT2qZSg/full/update_full_base.zip", 12853549687, 22_000_000_000L to 13_500_000_000L),
         Offer("pura70-7.0.0.130", "Pura 70 Pro+", "7.0.0.130 SP6", "phone", "HBN-AL00;HBN-AL10;HBN-AL80", "$HOST/58/v3/i9vidU6KR1WWqSBqAhrgtw/full/update_full_base.zip", 7117321302, primary = false),
     )
     /** Kirin-only NPU/ISP/Maleoon blobs and Anco Android container overlays skipped during Image.unpack; `!` keeps subpaths needed on CPU (XMAGE colour styles). Must stay <= 390 UTF-8 bytes for native/image.cc. */
@@ -223,7 +224,7 @@ object Firmware {
         metaFile.delete()
         return pack
     }
-    /** Room it takes while it is made, and afterwards: measured with the Pura and the MateBook; for the tablet, and for the Pura 80 Ultra and Mate X7 in their lines above, the sum of the files and some to spare. */
+    /** Room it takes while it is made, and afterwards: measured with the Pura, the MateBook and the MatePad Edge; for the tablet, and for the Pura 80 Ultra and Mate X7 in their lines above, the sum of the files and some to spare. */
     fun room(kind: String): Pair<Long, Long> = when (kind) { "pc" -> 21_500_000_000 to 12_500_000_000; "tablet" -> 16_000_000_000 to 14_000_000_000; else -> 13_000_000_000 to 11_500_000_000 }
     fun room(offer: Offer?, kind: String = "phone"): Pair<Long, Long> = offer?.room ?: room(kind)
 

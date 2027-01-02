@@ -77,6 +77,9 @@ class Panel(private val width: Int, private val height: Int, w: Int, h: Int, val
             else -> (shortPx * 160f / 360).roundToInt().coerceIn(80, 640)
         }
 
+        /** The radius of the screen's corners in HarmonyOS' units; "" if Android does not name one. */
+        fun corner(px: Int, dpi: Int): String = if (px <= 0) "" else "${(px * 1600f / dpi).roundToInt() / 10f}"
+
         /** Maps a cutout rectangle from Android's rotated display coordinates back to portrait (rotation 0) panel coordinates. */
         fun unrotateCutout(c: Cutout?, portraitW: Int, portraitH: Int, rotation: Int): Cutout? {
             if (c == null || c.width <= 0 || c.height <= 0) return null

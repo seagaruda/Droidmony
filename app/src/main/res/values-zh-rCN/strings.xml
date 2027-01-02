@@ -665,8 +665,6 @@
 
     <!-- ==== Over HarmonyOS' screen: menu, keyboard, upgrade, failure, sleep ==== -->
 
-    <string name="network_menu">HarmonyOS中显示的网络</string>
-    <string name="off_menu">无服务</string>
     <string name="all_about_this_container">容器详情</string>
     <string name="apps_files_system">应用、文件、系统编辑</string>
     <string name="switch_harmonyos_off">要关闭HarmonyOS吗？</string>
@@ -747,5 +745,7 @@
     <string name="this_name_is_reserved">%1$s是Droidmony自身应用的名称</string>
     <string name="there_is_already_one">已存在同名项目</string>
     <string name="sync_hotspot">同步个人热点（Shizuku）</string>
+    <string name="sync_hotspot_config">双向同步热点配置</string>
+    <string name="sync_hotspot_config_note">在鸿蒙中修改名称、密码或频段也会更改 Android 热点。热点重启会断开已连接的设备。启动时或两边同时修改时以 Android 为准。鸿蒙可显示并保存密码，关闭同步后仍会保留。</string>
     <string name="sync_hotspot_note">允许此容器开关 Android 的真实热点，并在可用时查看已连接设备的名称、IP 地址和 MAC 地址。热点配置沿用 Android 设置。关闭热点将断开已连接的设备。</string>
 </resources>

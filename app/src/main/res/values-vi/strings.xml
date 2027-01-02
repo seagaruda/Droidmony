@@ -682,8 +682,6 @@
 
     <!-- ==== Over HarmonyOS' screen: menu, keyboard, upgrade, failure, sleep ==== -->
 
-    <string name="network_menu">Mạng</string>
-    <string name="off_menu">Tắt</string>
     <string name="all_about_this_container">Tất cả về container này</string>
     <string name="apps_files_system">Ứng dụng, tệp, hệ thống</string>
     <string name="switch_harmonyos_off">Tắt HarmonyOS?</string>

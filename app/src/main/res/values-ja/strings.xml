@@ -657,8 +657,6 @@
 
     <!-- ==== Over HarmonyOS' screen: menu, keyboard, upgrade, failure, sleep ==== -->
 
-    <string name="network_menu">HarmonyOSでのネットワーク表示</string>
-    <string name="off_menu">圏外</string>
     <string name="all_about_this_container">コンテナの詳細</string>
     <string name="apps_files_system">アプリ・ファイル・システム編集</string>
     <string name="switch_harmonyos_off">HarmonyOSを終了しますか？</string>

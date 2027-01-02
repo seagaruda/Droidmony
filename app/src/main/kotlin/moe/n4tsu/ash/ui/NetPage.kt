@@ -29,7 +29,12 @@ private class Result(val name: String, val value: String?, val ok: Boolean)
         Text(t(R.string.a_new_wi_fi_name), Modifier.padding(horizontal = 8.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (android.os.Build.VERSION.SDK_INT >= Hotspot.MIN_SDK) Group {
             switch(R.drawable.ic_wifi, t(R.string.sync_hotspot), t(R.string.sync_hotspot_note), d.conf.on(Settings.HOTSPOT)) {
+                if (!it) l.set(d.id, Settings.HOTSPOT_CONFIG, "")
                 l.set(d.id, Settings.HOTSPOT, if (it) "1" else "0")
+            }
+            switch(R.drawable.ic_wifi, t(R.string.sync_hotspot_config), t(R.string.sync_hotspot_config_note),
+                Hotspot.configRequested(d.conf, android.os.Build.VERSION.SDK_INT), enabled = d.conf.on(Settings.HOTSPOT)) {
+                l.set(d.id, Settings.HOTSPOT_CONFIG, if (it) Hotspot.TWO_WAY else "")
             }
         }
         if (!d.lies) for (k in 0..1) Group("SIM ${k + 1}") {

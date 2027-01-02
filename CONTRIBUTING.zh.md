@@ -8,9 +8,9 @@
 |---|---|
 | 问题 | [issue“问题”](https://github.com/NarYuki/Droidmony/issues/new?template=1-bug.yml)，请附上日志 |
 | 建议 | [issue“建议”](https://github.com/NarYuki/Droidmony/issues/new?template=2-request.yml) |
-| 手机上的测试结果 | [issue“机型报告”](https://github.com/NarYuki/Droidmony/issues/new?template=3-phone.yml) |
+| 机型问题 | [issue“机型问题反馈”](https://github.com/NarYuki/Droidmony/issues/new?template=3-phone.yml) |
 | 翻译 | [翻译方法](docs/translating.zh.md) |
-| 疑问 | [Discussions](https://github.com/NarYuki/Droidmony/discussions) |
+| 疑问或正常运行反馈 | [Discussions](https://github.com/NarYuki/Droidmony/discussions) |
 | 安全漏洞 | [私下报告](SECURITY.md#安全) |
 
 ## issue的处理流程

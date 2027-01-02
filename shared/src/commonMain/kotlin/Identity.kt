@@ -45,16 +45,19 @@ object Identity {
     /** Whether the firmware is for a phone that folds; the type is four numbers, the first is 0 for one that does not. */
     fun folds(firmware: String) = firmware.lineSequence().firstOrNull { it.substringBefore('=').trim() == FOLD }?.substringAfter('=', "")?.trim()?.trim('"').let { !it.isNullOrEmpty() && !it.startsWith("0") }
     private const val PANEL = "const.window.phyrotation.offset"
+    private const val CORNER = "const.product.real_device_radius"
     /**
      * What the user has changed, as a file of parameters of its own. HarmonyOS keeps the first value it reads of a "const." one, so it is put where init looks before the firmware's own files; those stay as they are.
-     * `firmware` is the text of the firmware's files, `own` what the user has set by name, `fold` the two screens of a phone that folds.
+     * `firmware` is the text of the firmware's files, `own` what the user has set by name, `fold` the two screens of a phone that folds,
+     * `corner` how round this screen's corners are: HarmonyOS keeps its status bar away from them. Only for firmware of a phone with one screen.
      */
-    fun first(firmware: String, s: Settings, own: List<Pair<String, String>> = emptyList(), fold: Fold? = null): String {
+    fun first(firmware: String, s: Settings, own: List<Pair<String, String>> = emptyList(), fold: Fold? = null, corner: String = ""): String {
         val want = LinkedHashMap<String, String>(); for (f in fields) if (f.key != SERIAL && s[f.key].isNotEmpty()) for (p in f.params) want[p] = s[f.key]
         if (firmware.lineSequence().any { it.substringBefore('=').trim() == GLASS } && s[Settings.GLASS] in listOf("0", "1", "2")) want[GLASS] = s[Settings.GLASS]
         if (fold != null) { val c = Fold.value(firmware, Fold.CREASE); if (c.isNotEmpty()) want[Fold.CREASE] = fold.crease(c) }
         // of a phone that folds in another way there is only one screen here: without a type HarmonyOS takes it for one that does not fold
         else if (folds(firmware)) want += mapOf(FOLD to "", PANEL to "0", "const.window.device.rotate_policy" to "0", "const.fold.screen_rotation.offset" to "0")
+        if (corner.isNotEmpty() && Fold.value(firmware, CORNER).toFloatOrNull() != null) want[CORNER] = corner
         for ((k, v) in own) if (k.startsWith("const.")) want[k] = v
         return want.entries.joinToString("") { "${it.key}=${it.value}\n" }
     }

@@ -55,7 +55,7 @@ object Fleet {
     /** A new device beside `from`: the same kind and habits, but a machine of its own. */
     fun beside(from: Device, name: String): Settings {
         val s = Settings(from.conf.toString())
-        for (k in s.keys) if (k.startsWith("device.") || k.startsWith("net.") || k.startsWith("sim.") || k == Settings.HOTSPOT || k == Settings.ZONE) s[k] = ""
+        for (k in s.keys) if (k.startsWith("device.") || k.startsWith("net.") || k.startsWith("sim.") || k == Settings.HOTSPOT || k == Settings.HOTSPOT_CONFIG || k == Settings.ZONE) s[k] = ""
         s[Settings.NAME] = name; s[Settings.BASE] = from.base ?: from.id; s[Identity.SERIAL] = Identity.serial()
         return s
     }

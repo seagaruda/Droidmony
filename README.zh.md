@@ -7,6 +7,7 @@
 </p>
 
 <p align="center">
+  <a href="https://droidmony.top/">官方网站</a> ·
   <a href="#开始使用">开始使用</a> ·
   <a href="#工作原理">工作原理</a> ·
   <a href="docs/building.zh.md">构建</a> ·
@@ -37,7 +38,8 @@ Droidmony 可以在 Android 手机上启动 HUAWEI 原版的 HarmonyOS 7。程�
 - **部分 GPU。** 搭载 Xclipse 的手机尚未测试；G57、G68、G77、G78 等较旧的 Mali GPU（[列表](docs/mali.md)）还无法运行 HarmonyOS。Pixel 10（Tensor G5）的 PowerVR [正在试验中](docs/powervr.md)，HUAWEI 麒麟 9000S 的 Maleoon 910 也在试验中（[说明](docs/maleoon.md)）。
 - **从 AppGallery 下载应用，以及花瓣地图与卓易通。** AppGallery 和花瓣地图的在线底图／搜索都要求提供只有 HUAWEI 真机才有的硬件证明证书，因此无法使用（[原因说明](docs/appgallery.zh.md)）。HUAWEI ID 可以登录，应用可以通过 Droidmony 安装未加密 `.hap` 文件，地图可使用网页版或第三方地图 `.hap`。**卓易通**除了同样的云端校验外，底层还依赖华为内核级 `anco_hmos` Android 兼容容器，无法在 Android 里的无 root 容器中继续套娃运行 Android（卓易蒙已经尽力去优化体验了，请直接在宿主机 Android 上安装 APK）。
 - **通话和短信。** 可以显示 SIM 卡状态，但无法在 HarmonyOS 中打电话或收发短信。
-- **蓝牙和 NFC。**
+- **蓝牙键盘、鼠标和通话。** 连接到 Android 的耳机在 HarmonyOS 中也显示为已连接，并播放 HarmonyOS 的声音。键盘和鼠标只显示为已配对，输入经过 Android。耳机的麦克风和通话不可用。
+- **NFC 支付。** 显示 Droidmony 时，HarmonyOS 可以读写 NFC 标签，但不能模拟卡片。
 - **指纹识别。**
 - **USB。** HarmonyOS 无法识别连接到 USB 接口的设备，只有键盘和鼠标可以通过 Android 使用。调试只能通过 Wi-Fi 进行，且尚未充分测试。
 - **休眠时的闹钟。** HarmonyOS 无法唤醒休眠中的 Android。
@@ -45,7 +47,7 @@ Droidmony 可以在 Android 手机上启动 HUAWEI 原版的 HarmonyOS 7。程�
 - **相机拍摄模式。** 人像、夜景和专业模式拍出的照片与普通拍照模式相同。
 - **HDR。** 可以开启，但仍在试验阶段。
 - **同时运行多个容器。** 可以创建多个容器，但同一时间只能运行一个。
-- **其他机型的固件。** 目前只测试过 Pura 80 Ultra、Pura 70 Pro+、Mate X7、MatePad Air 和 MateBook Pro。
+- **其他机型的固件。** 目前只测试过 Pura 80 Ultra、Pura 70 Pro+、Mate X7、MatePad Air、MatePad Edge 和 MateBook Pro。
 
 ## 工作原理
 
@@ -59,16 +61,16 @@ HarmonyOS 的每个进程都作为应用内的普通 Linux 进程运行。Androi
 
 1. 从[发布页面](https://github.com/NarYuki/Droidmony/releases/latest)下载 APK 并安装，也可以[自行构建](docs/building.zh.md)。
 2. 打开 Droidmony，在初次设置中解除电池和进程数的限制。HarmonyOS 会使用 100 多个进程。
-3. 创建容器。应用会从 HUAWEI 的服务器下载固件（Pura 80 Ultra 为 13.6 GB，Pura 70 Pro+ 为 7.1 GB，Mate X7 为 15.6 GB，MatePad Air 为 9.8 GB，桌面版为 12 GB），也可以使用已有的更新包。
+3. 创建容器。应用会从 HUAWEI 的服务器下载固件（Pura 80 Ultra 为 13.6 GB，Pura 70 Pro+ 为 7.1 GB，Mate X7 为 15.6 GB，MatePad Air 为 9.8 GB，MatePad Edge 为 12.9 GB，桌面版为 12 GB），也可以使用已有的更新包。
 4. 启动容器，完成初始设置。
 
-需要 Android 12 或更高版本，以及 4.19 或更高版本的内核。创建容器需要 17 GB 可用空间（Pura 80 Ultra，解包完成后实际占用约 11 GB）、13 GB（Pura 70 Pro+）、19.5 GB（Mate X7）、16 GB（MatePad Air），或 22 GB（桌面版）。
+需要 Android 12 或更高版本，以及 4.19 或更高版本的内核。创建容器需要 17 GB 可用空间（Pura 80 Ultra，解包完成后实际占用约 11 GB）、13 GB（Pura 70 Pro+）、19.5 GB（Mate X7）、16 GB（MatePad Air），或 22 GB（MatePad Edge 和桌面版）。
 
 > **为什么 Pura 80 Ultra 安装包（约 13.6 GB）比 Pura 70 Pro+（约 7.1 GB）大将近一倍？** 华为官方下发的 Pura 80 Ultra 完整包内新增了多项仅限真机硬件的分区与模型：3.4 GB 端侧 `ai_model` 分区、1.3 GB `anco_hmos` 安卓兼容容器镜像（及约 417 MB `anco_spec` 覆盖层），以及约 3.6 GB 麒麟 NPU/ISP/GPU 专用模型与缓存（`aigc`、相机 `cnnmodel` 中除 `xtcode` 色彩风格外的模型、`smartisp`、`vendor/etc/models` 与 Maleoon `super_cache`）。Droidmony 在解包时会自动跳过这些容器用不到的内容，因此安装后实际仅占约 11 GB；若希望减少下载流量，可在选择机型页直接选用 Pura 70 Pro+（约 7.1 GB）。
 
 ## 参与项目
 
-问题、建议和机型测试结果请提交到 [issue](https://github.com/NarYuki/Droidmony/issues/new/choose)，使用上的疑问请发到 [Discussions](https://github.com/NarYuki/Droidmony/discussions)。提交 Pull Request 的方法见 [CONTRIBUTING.zh.md](CONTRIBUTING.zh.md)。也欢迎翻译应用（[翻译方法](docs/translating.zh.md)）。安全漏洞请[私下报告](SECURITY.md#安全)。
+问题、建议和机型问题请提交到 [issue](https://github.com/NarYuki/Droidmony/issues/new/choose)，使用上的疑问和正常运行的机型分享请发到 [Discussions](https://github.com/NarYuki/Droidmony/discussions)。提交 Pull Request 的方法见 [CONTRIBUTING.zh.md](CONTRIBUTING.zh.md)。也欢迎翻译应用（[翻译方法](docs/translating.zh.md)）。安全漏洞请[私下报告](SECURITY.md#安全)。
 
 ## 权利声明
 

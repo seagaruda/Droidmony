@@ -42,11 +42,11 @@ public class PrivilegedService extends IPrivilegedService.Stub {
 
   @Override public void destroy() { System.exit(0); }
 
-  @Override public int setWifiHotspot(boolean enabled) {
+  @Override public int setWifiHotspot(boolean enabled, byte[] expected) {
     Context base = baseContext();
     if (android.os.Build.VERSION.SDK_INT < droidmony.Hotspot.MIN_SDK || !isShell() || base == null || !isAllowedCaller()) return -2;
     long token = android.os.Binder.clearCallingIdentity();
-    try { return HotspotControl.set(base, enabled); }
+    try { return HotspotControl.set(base, enabled, expected); }
     finally { android.os.Binder.restoreCallingIdentity(token); }
   }
 
@@ -56,6 +56,18 @@ public class PrivilegedService extends IPrivilegedService.Stub {
     long token = android.os.Binder.clearCallingIdentity();
     try { return HotspotControl.watch(base, receiver); }
     finally { android.os.Binder.restoreCallingIdentity(token); }
+  }
+
+  @Override public byte[] syncWifiHotspotConfig(byte[] guest, byte[] acknowledged) {
+    try {
+      Context base = baseContext();
+      if (android.os.Build.VERSION.SDK_INT < droidmony.Hotspot.MIN_SDK || !isShell() || base == null || !isAllowedCaller()) return null;
+      long token = android.os.Binder.clearCallingIdentity();
+      try { return HotspotControl.config(base, guest, acknowledged); }
+      finally { android.os.Binder.restoreCallingIdentity(token); }
+    } finally {
+      if (guest != null) java.util.Arrays.fill(guest, (byte)0);
+    }
   }
 
   private boolean isShell() { return Os.getuid() == 2000; }

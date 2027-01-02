@@ -21,7 +21,7 @@ public class Main extends Activity implements SurfaceHolder.Callback, View.OnTou
       if (dir.isDirectory() || dir.mkdir()) pipelineCache(dir.getPath());
     } catch (IOException | SecurityException | UnsatisfiedLinkError ignored) { }
   }
-  static native int listen(long magic); static native void screen(int which, int w, int h, int hz, int dpi); static native void surface(int which, Object surface, int w, int h, int hz, int dpi, int panelW, int panelH, int rotation); static native long frames(); static native int asleep(); static native int brightness(); static native void cameras(String look); static native void forget(); static native void lies(int degrees, boolean tablet); static native boolean filming(); static native long hold(boolean asleep); static native long layer(long held, int i, int[] to); static native boolean drop(long held); static native long shown(); static native void shot(long held, int[] to, int w, int h); static native long pulse(); static native void unseen(boolean on); static native void quiet(boolean on); static native int vibNext(int[] out, int cap); static native void senCatalog(int[] types, float[] ranges, float[] res, float[] powers, int[] minUs, int[] maxUs, int count); static native int senNext(int[] out); static native void senFold(long ts, int hall, float angle); static native void senEvent(int type, long ts, int acc, float v0, float v1, float v2, float v3, int count); static native int wifiNext(byte[] out, int cap); static native void wifiDone(int id, int res); static native int gpsNext(int[] out); static native void gpsFix(int flags, int sats, double lat, double lon, double alt, float speed, float bearing, float hacc, float vacc, float sacc, float bacc, long timeMs, long bootNs);
+  static native int listen(long magic); static native int chipNext(int chip); static native void btVolume(int v); static native void screen(int which, int w, int h, int hz, int dpi); static native void surface(int which, Object surface, int w, int h, int hz, int dpi, int panelW, int panelH, int rotation); static native long frames(); static native int asleep(); static native int brightness(); static native void cameras(String look); static native void forget(); static native void lies(int degrees, boolean tablet); static native boolean filming(); static native long hold(boolean asleep); static native long layer(long held, int i, int[] to); static native boolean drop(long held); static native long shown(); static native void shot(long held, int[] to, int w, int h); static native long pulse(); static native void unseen(boolean on); static native void quiet(boolean on); static native int vibNext(int[] out, int cap); static native void senCatalog(int[] types, float[] ranges, float[] res, float[] powers, int[] minUs, int[] maxUs, int count); static native int senNext(int[] out); static native void senFold(long ts, int hall, float angle); static native void senEvent(int type, long ts, int acc, float v0, float v1, float v2, float v3, int count); static native int wifiNext(byte[] out, int cap); static native void wifiDone(int id, int res); static native int gpsNext(int[] out); static native void gpsFix(int flags, int sats, double lat, double lon, double alt, float speed, float bearing, float hacc, float vacc, float sacc, float bacc, long timeMs, long bootNs);
   static android.content.Context appCtx;
   static int torch(int cam, float level) {
     try {
@@ -144,10 +144,12 @@ public class Main extends Activity implements SurfaceHolder.Callback, View.OnTou
     if (conf.on("camera.on") && checkSelfPermission(android.Manifest.permission.CAMERA) != android.content.pm.PackageManager.PERMISSION_GRANTED && !getPreferences(0).getBoolean("asked.camera", false)) want.add(android.Manifest.permission.CAMERA);
     if (conf.on("mic.on") && checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED && !getPreferences(0).getBoolean("asked.mic", false)) want.add(android.Manifest.permission.RECORD_AUDIO);
     if (android.os.Build.VERSION.SDK_INT >= 33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED && !getPreferences(0).getBoolean("asked.notes", false)) want.add(android.Manifest.permission.POST_NOTIFICATIONS);
-    if (want.isEmpty()) answered.countDown(); else { getPreferences(0).edit().putBoolean("asked", true).putBoolean("asked.camera", true).putBoolean("asked.mic", true).putBoolean("asked.notes", true).apply(); requestPermissions(want.toArray(new String[0]), 1); }
+    if (checkSelfPermission(android.Manifest.permission.BLUETOOTH_SCAN) != android.content.pm.PackageManager.PERMISSION_GRANTED && !getPreferences(0).getBoolean("asked.bluetooth", false)) java.util.Collections.addAll(want, Bluetooth.NEEDS);
+    if (want.isEmpty()) answered.countDown(); else { getPreferences(0).edit().putBoolean("asked.bluetooth", true).putBoolean("asked", true).putBoolean("asked.camera", true).putBoolean("asked.mic", true).putBoolean("asked.notes", true).apply(); requestPermissions(want.toArray(new String[0]), 1); }
     vibStart();
     sensorsInit();
     gpsInit();
+    Bluetooth.start(this, id); Nfc.start(this, root);
     wifiStart(); Notices.follow(this, id, root, conf.on("notes"), true);
     go(); }
   final java.util.concurrent.CountDownLatch answered = new java.util.concurrent.CountDownLatch(1); public void onRequestPermissionsResult(int c, String[] p, int[] r) { answered.countDown(); }
@@ -255,7 +257,10 @@ public class Main extends Activity implements SurfaceHolder.Callback, View.OnTou
   final Runnable bgApply = this::applyState;
   final android.content.BroadcastReceiver appState = new android.content.BroadcastReceiver() {
     public void onReceive(android.content.Context c, android.content.Intent i) {
-      if (i.hasExtra("home")) homeSeen = i.getBooleanExtra("home", false);
+      if (i.hasExtra("home")) {
+        homeSeen = i.getBooleanExtra("home", false);
+        if (homeSeen && net != null) net.hotspotForeground();
+      }
       syncBackground();
     }
   };
@@ -314,6 +319,10 @@ public class Main extends Activity implements SurfaceHolder.Callback, View.OnTou
   protected void onStart() { super.onStart(); way(); follow(); sky(); pip(); getContentResolver().registerContentObserver(android.provider.Settings.System.getUriFor("screen_brightness"), false, sky); synchronized (turnOf) { now = this; seen = true; }
     getSystemService(DisplayManager.class).registerDisplayListener(displays, h);
     if (orientation != null && orientation.canDetectOrientation()) orientation.enable(); shaking(!sleeping); syncBackground(); nudge();
+  }
+  @Override protected void onPostResume() {
+    super.onPostResume();
+    if (net != null) net.hotspotForeground();
   }
   protected void onStop() {
     getContentResolver().unregisterContentObserver(sky);
@@ -461,7 +470,8 @@ public class Main extends Activity implements SurfaceHolder.Callback, View.OnTou
     }
     android.util.DisplayMetrics dm = getResources().getDisplayMetrics(); int ppi = Panel.Companion.physicalPpi(dm.xdpi, dm.ydpi, dm.densityDpi);
     boolean folds = droidmony.Identity.INSTANCE.folds(Store.firmware(base, conf));
-    String s = new String(java.nio.file.Files.readAllBytes(o.toPath())); s = s.replaceFirst("<dpi>\\d+</dpi>", "<dpi>" + (pc ? Panel.Companion.pcDpi(Math.min(width, height), ppi, conf.get("pc.size")) : Panel.Companion.phoneDpi(w, folds ? "normal" : conf.get(droidmony.Settings.UNITS))) + "</dpi>");
+    String s = new String(java.nio.file.Files.readAllBytes(o.toPath())); int dpi = pc ? Panel.Companion.pcDpi(Math.min(width, height), ppi, conf.get("pc.size")) : Panel.Companion.phoneDpi(w, folds ? "normal" : conf.get(droidmony.Settings.UNITS));
+    s = s.replaceFirst("<dpi>\\d+</dpi>", "<dpi>" + dpi + "</dpi>"); if (pad) s = s.replaceFirst("<pcModeDpi>\\d+</pcModeDpi>", "<pcModeDpi>" + dpi + "</pcModeDpi>"); // a tablet with a desktop mode has a density of its own for it
     if (fold != null) { String hole = cutout == null ? "" : cutout.path(); s = fold.display(s, big ? hole : "", big ? "" : hole); }
     else { if (folds) s = s.replaceFirst("<defaultDeviceRotationOffset>\\d+<", "<defaultDeviceRotationOffset>0<"); // it is that of the inner screen, which is not used here
     s = Panel.Companion.applyCutout(s, cutout); } java.nio.file.Files.write(f.toPath(), s.getBytes());
@@ -496,8 +506,11 @@ public class Main extends Activity implements SurfaceHolder.Callback, View.OnTou
   void identity() throws IOException { File f = new File(root, "sys_prod/etc/param/hw_defaults.para"), o = new File(base, "hw_defaults.para"); if (f.exists()) { String own = Store.read(o); if (own.isEmpty()) java.nio.file.Files.copy(f.toPath(), o.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING); else if (!own.equals(Store.read(f))) put(f, own); }
     // the build number has a part for each package that belongs to a phone; those for the country and the preinstalled apps are not in the firmware's file, and HarmonyOS writes an error in their place if it is told they are there
     f = new File(root, "sys_prod/etc/xml/compose_package_content.xml"); String x = Store.read(f); if (x.contains(">yes<") && !new File(root, "preload/etc/param/meta.para").exists()) put(f, x.replace(">yes<", ">no<"));
-    f = new File(root, ".fake/proc/dsmm/dsl"); f.getParentFile().mkdirs(); put(f, droidmony.Identity.INSTANCE.first(Store.firmware(base, conf), conf, droidmony.Params.INSTANCE.parse(Store.read(Store.parameters(this, id))), fold));
+    f = new File(root, ".fake/proc/dsmm/dsl"); f.getParentFile().mkdirs(); put(f, droidmony.Identity.INSTANCE.first(Store.firmware(base, conf), conf, droidmony.Params.INSTANCE.parse(Store.read(Store.parameters(this, id))), fold, pc ? "" : corner()));
     f = new File(root, ".fake/proc/cmdline"); if (f.exists()) put(f, droidmony.Identity.INSTANCE.cmdline(Store.read(f), conf, zoneName(), Store.variant(root, conf), new File(root, "cust/hw/cn").isDirectory() ? "hw/cn" : "")); zone(); }
+  /** How round the screen's corners are. */
+  String corner() { android.view.WindowMetrics m = getWindowManager().getMaximumWindowMetrics(); int r = 0; for (int i = 0; i < 4; i++) { RoundedCorner c = m.getWindowInsets().getRoundedCorner(i); if (c == null && getDisplay() != null) c = getDisplay().getRoundedCorner(i); if (c != null) r = Math.max(r, c.getRadius()); }
+    return Panel.Companion.corner(r, Panel.Companion.phoneDpi(Math.min(m.getBounds().width(), m.getBounds().height()), conf.get(droidmony.Settings.UNITS))); }
   String name() { String n = conf.get(droidmony.Settings.NAME); return n.isEmpty() ? "HarmonyOS" : n; }
   String zoneName() { String z = conf.get("zone"); return z.isEmpty() ? java.util.TimeZone.getDefault().getID() : z; }
   /** Android's time zone (or the one the user has chosen for this device), for drivers/helpers/zone.c, which tells HarmonyOS while it runs (the clock itself is Android's anyway). */

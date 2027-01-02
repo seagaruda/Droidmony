@@ -1,8 +1,25 @@
-name: Report on a phone / 動作報告 / 机型报告
-description: How well Droidmony runs on your phone, good or bad. / お使いの機種でどこまで動いたか / 在您的手机上能运行到什么程度
+name: Problem on a phone / スマホでの不具合 / 机型问题反馈
+description: Only when Droidmony fails to start or runs with faults on your phone. / お使いの機種で起動しない、または不具合がある場合のみ / 仅用于反馈无法启动或运行异常的机型
 title: "[phone] "
 labels: [phone report]
 body:
+  - type: markdown
+    attributes:
+      value: |
+        Use this only when Droidmony does not start or runs with faults on your phone. If it runs normally, please share in [Discussions](https://github.com/NarYuki/Droidmony/discussions) instead of opening an issue.
+
+        お使いの機種で起動しない、または不具合がある場合のみ報告してください。問題なく動く場合の報告は、issueではなく [Discussions](https://github.com/NarYuki/Droidmony/discussions) へお願いします。
+
+        仅在您的手机无法启动或运行存在问题时提交此表单。如果可以正常运行，请前往 [Discussions](https://github.com/NarYuki/Droidmony/discussions) 分享，不要提交 issue。
+  - type: checkboxes
+    id: before
+    attributes:
+      label: Before you send it / 送る前に / 提交之前
+      options:
+        - label: Droidmony fails to start or has faults on this phone. / この機種で起動しない、または不具合があることを確認しました。 / 我已确认该机型无法启动或存在运行问题。
+          required: true
+        - label: It happens with the newest Droidmony. / 最新のDroidmonyで起きることを確認しました。 / 我已确认在最新版Droidmony中会出现。
+          required: true
   - type: input
     id: phone
     attributes: { label: Phone and chip / スマホの機種とSoC / 手机型号和芯片, placeholder: "Xiaomi 14 Ultra, Snapdragon 8 Gen 3" }
@@ -13,18 +30,17 @@ body:
     validations: { required: true }
   - type: input
     id: version
-    attributes: { label: Droidmony's version / Droidmonyのバージョン / Droidmony版本, placeholder: "0.1.0" }
+    attributes: { label: Droidmony's version / Droidmonyのバージョン / Droidmony版本, placeholder: "0.3.0" }
     validations: { required: true }
   - type: input
     id: firmware
-    attributes: { label: Firmware / ファームウェア / 固件, placeholder: "Pura 70 Pro+ 7.0.0.107" }
+    attributes: { label: Firmware / ファームウェア / 固件, placeholder: "Pura 80 Ultra 7.0.0.111" }
     validations: { required: true }
   - type: dropdown
     id: far
     attributes:
       label: How far it gets / どこまで動くか / 能运行到哪里
       options:
-        - The home screen, and it can be used / ホーム画面まで進み、普段どおり使える / 能进入主屏幕，可以正常使用
         - The home screen, with faults / ホーム画面まで進むが、不具合がある / 能进入主屏幕，但有问题
         - The setup guide, not further / 初期設定で止まる / 停在初始设置
         - The logo, not further / ロゴの表示で止まる / 停在标志画面
@@ -42,5 +58,16 @@ body:
         - label: Three-finger menu / 3本指メニュー / 三指菜单
         - label: Installing a HAP / HAPのインストール / 安装HAP
   - type: textarea
-    id: more
-    attributes: { label: Anything else / そのほか気づいたこと / 其他发现 }
+    id: what
+    attributes:
+      label: What goes wrong / 起きている不具合 / 出现了什么问题
+      description: Describe the fault, crash, or where it stops. / 不具合やクラッシュの内容、止まる場所を書いてください。 / 请描述具体的异常、崩溃或卡住的位置。
+    validations: { required: true }
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs, pictures / ログと画像 / 日志和图片
+      description: |
+        In Droidmony: the container › Logs › ⋮ › Save all logs. Drop the zip here. It may contain the name of your network, the container's serial number or names of your files: look through it first.
+        Droidmonyで、コンテナ › ログ › ⋮ ›「すべてのログを保存」を選び、できたzipをここに貼り付けてください。ネットワーク名、コンテナのシリアル番号、ファイル名などが含まれる場合があります。送る前に中を確認してください。
+        在Droidmony中选择：容器 › 日志 › ⋮ ›“保存所有日志”，然后把生成的zip拖到这里。其中可能包含网络名称、容器的序列号或文件名，提交前请先检查内容。

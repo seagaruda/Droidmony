@@ -21,6 +21,7 @@ class Net {
     new File(out, "hotspot").delete();
     new File(out, "hotspot_coex").delete();
     new File(out, "hotspot_clients").delete();
+    new File(out, "hotspot_config").delete();
     cm = c.getSystemService(ConnectivityManager.class);
     wm = c.getSystemService(WifiManager.class);
     try { android.net.Network n = cm.getActiveNetwork(); lp = cm.getLinkProperties(n); nc = cm.getNetworkCapabilities(n); save(); } catch (Exception e) { android.util.Log.w("msh", "network", e); }
@@ -58,6 +59,10 @@ class Net {
   } // only the callback is told the network's name
 
   private volatile HotspotSync hotspot;
+  void hotspotForeground() {
+    HotspotSync sync = hotspot;
+    if (sync != null) sync.foreground();
+  }
   private volatile boolean stopping;
   private Boolean hotspotHost;
   boolean syncEnabled() {
@@ -76,7 +81,10 @@ class Net {
         try { hotspot = new HotspotSync(this); }
         catch (IOException | RuntimeException | LinkageError e) { android.util.Log.w("msh.ap", "No tethering callback", e); }
       }
-      if (hotspot != null) hotspot.monitorClients();
+      if (hotspot != null) {
+        hotspot.monitorClients();
+        hotspot.monitorConfig();
+      }
     } else if (hotspot != null) {
       hotspot.close();
       hotspot = null;
