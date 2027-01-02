@@ -10,6 +10,7 @@ The method is the one iDroid (github.com/tiann/iDroid) made known for Android on
 | Calls | `shared/.../Firmware.kt`, `runtime/entry.S`, `runtime/sys.cc` | system call sites in HarmonyOS' C library whose answer has to be ours are rewritten to call the runtime; the others stay as they are and cost nothing extra |
 | Net under it | `runtime/filter.cc` | seccomp catches the same calls made from any other place and answers them in a signal handler |
 | Binder, tokens | `runtime/binder.cc` | HarmonyOS' own service manager needs its own binder. Queues and buffers are in shared memory, a message is copied once, threads sleep on futexes, files travel over a socket, a dead process is noticed by a helper (`msh -d`) |
+| Rest | `runtime/rest.cc`, `Main.java` (`heart`) | some phones stop an app that is out of sight, but not the programs it has started. The app tells the helper twice a second that it runs; when it no longer does, all of HarmonyOS is stopped with it, and goes on when somebody looks |
 | Devices, SELinux | `runtime/dev.cc` | ashmem on memfd; SELinux answers "on" and refuses nothing, labels are kept but not enforced |
 | Paths, users, sockets | `runtime/sys.cc` | "/" is a folder; every process has its own table of mounts, so an app of HarmonyOS sees its sandbox; uids are remembered, not real; socket files become names without files |
 | Network | `runtime/net.cc`, `app/src/main/java/moe/n4tsu/ash/Net.java` | netlink and interface calls are played by the runtime from what Android reports. The packets are ordinary sockets of the app |

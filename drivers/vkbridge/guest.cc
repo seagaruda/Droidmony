@@ -52,6 +52,26 @@ static void discardPool(VkCommandPool pool) {
 static pthread_mutex_t connection = PTHREAD_MUTEX_INITIALIZER;
 static int service = -1;
 static pid_t creator, renderer;
+// A phone may stop the app, and HarmonyOS with it (runtime/rest.cc). So the time for the worker's answer counts from when the app itself has answered what it can say at once, and there are two tries
+static bool answered(int worker) {
+    const int app = d_connect();
+    bool yes = false;
+    for (int i = 0; i < 2 && !yes; i++) {
+        DMsg m{}; m.type = D_LENT;
+        pollfd both[2] = {{worker, POLLIN, 0}, {app, POLLIN, 0}};
+        if (app < 0 || !d_send(app, m, D_HEAD, nullptr, 0)) both[1].fd = -1;
+        for (;;) {
+            const int n = poll(both, 2, both[1].fd < 0 ? 8000 : -1);
+            if (n < 0 && errno == EINTR) continue;
+            if (n <= 0) break;
+            if (both[0].revents) { yes = true; break; }
+            d_recv(app, m, nullptr);
+            both[1].fd = -1;
+        }
+    }
+    if (app >= 0) close(app);
+    return yes;
+}
 static bool attach(int socket, int fd) {
     Guard g(connection);
     auto self = getpid();
@@ -61,10 +81,9 @@ static bool attach(int socket, int fd) {
         if (s < 0) { msh_gpu::logError("Android Vulkan bridge: no connection to the app", strerror(errno)); return false; }
         DMsg m{}; m.type = D_VULKAN; m.seq = protocol;
         Packet reply{}; Files noFiles{};
-        pollfd ready{s, POLLIN, 0};
         const char* why = nullptr;
         if (!d_send(s, m, D_HEAD, nullptr, 0)) why = "the app does not take the request";
-        else if (poll(&ready, 1, 8000) <= 0) why = "Android's worker does not answer within 8 s";
+        else if (!answered(s)) why = "Android's worker does not answer within 8 s";
         else if (!receivePacket(s, reply, noFiles)) why = "Android's worker did not start (logcat, tag AndroidVk)";
         else if (reply.result != 0 || noFiles.count) why = "Android's worker gave a wrong answer";
         if (why) {

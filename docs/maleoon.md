@@ -20,6 +20,7 @@ No other phone has been tried, and nobody has measured how fast it draws. Much o
 | dynamic rendering, the only way in which OpenGL (Mesa's zink: web pages, many games) draws | The bridge makes render passes and framebuffers of it (`drivers/vkbridge/passes.h`) |
 | empty descriptors, `maintenance5`, instance divisors, transform feedback | zink does without them (`drivers/mesa/mesa.patch`). A divisor above 1 is taken for 1; what is captured is written by the vertex shader, or not at all if that may not write |
 | `VK_EXT_provoking_vertex` (the driver 1.2.231) | zink would add a geometry shader to every draw, only so that flat colours come from a triangle's last corner. It does not here: they come from the first |
+| a vertex shader with eight attributes, as Skia draws rounded corners with | zink named the capability `ShaderLayer` for it, because the eighth attribute has the number that the layer has elsewhere. The driver then makes no pipeline (-1): whole web pages stayed black |
 | anything known about files for work that waits for a later signal | HarmonyOS waits for each picture until Android has shown it. That costs smoothness |
 
 This driver has no extended dynamic state either, and zink's way for that is hardly taken anywhere else. It read past the end of an array for strips, fans and patches (`zink_draw.cpp`), and a depth test that always passes stayed a "less or equal" after the first draw (`zink_state.c`).
@@ -42,7 +43,7 @@ Of what else it dies nobody knows yet. So a fault in there ends only the call (`
 
 **Services of HarmonyOS' end now and then, many at once, or all of HarmonyOS starts anew.** That was the other half of the same: the kernel has the keys on again for a while, it seems after a processor has slept. What is signed then and returned from later goes to an address that still has its signature (`SIGSEGV(SEGV_MAPERR)@0x005489f28ac4a768`, the same in `lr` and `pc`; all of the 23 crashes of a day on the Mate 60 Pro). Most functions notice it before they return, because HarmonyOS' compiler keeps the address mixed with a secret and compares (`SIGTRAP(TRAP_BRKPT)`, an `lr` with a signature; four programs at the same moment a day later, among them `samgr`, without which HarmonyOS does not go on). The runtime takes the signature off and the program goes on (`on_fault` in `runtime/filter.cc`; `pac-ret` in `rt.log`).
 
-**HarmonyOS starts anew when one comes back to it.** HUAWEI's phones stop an app soon after another one is in front, the service and its notification notwithstanding. HarmonyOS' programs are processes of their own and run on; one that needs the app then waits for it, and HarmonyOS' watchdog may end it after some seconds, at last with the whole system (`sysfreeze-render_service` among the crashes). What helps is in the phone's settings: app launch managed by hand with activity in the background allowed, no battery optimisation, and the app's card locked among the recent ones.
+**HarmonyOS starts anew when one comes back to it, or its start fails while one is elsewhere.** HUAWEI's phones stop an app soon after another one is in front, the service and its notification notwithstanding, and let it run for a second once a minute. HarmonyOS' programs are processes of their own and ran on; one that needed the app waited for it, and HarmonyOS' watchdog ended it after some seconds, at last with the whole system (`sysfreeze-render_service` among the crashes). Now HarmonyOS rests as long as the phone has stopped the app, and goes on when one comes back (`runtime/rest.cc`; `rt.log` says when and for how long). To have it run in the background, music for instance, the phone's settings are needed: app launch managed by hand with activity in the background allowed, no battery optimisation, and the app's card locked among the recent ones.
 
 Droidmony's exported logs have it all. `gpu.log` is new, and is written even where the phone keeps an app's lines out of Android's log:
 
@@ -53,7 +54,7 @@ Droidmony's exported logs have it all. `gpu.log` is new, and is written even whe
 | `buffer 1260x2720, Android's format 1 ...: imported (0)` | a buffer of HarmonyOS' has reached the driver; `NOT imported (-1000072003)`: the driver does not take it |
 | `first picture: 1 layers` | HarmonyOS' picture is on its way to the panel |
 | `linear image ... which does NOT fit` | a video picture will be skewed, or show a margin or a green stripe |
-| `shader NOT taken`, `graphics pipeline NOT made` | the driver's compiler does not know what the shader asks for; the numbers are SPIR-V's capabilities |
+| `shader NOT taken`, `graphics pipeline NOT made` | the driver's compiler does not know what the shader asks for; the numbers are SPIR-V's capabilities. The first three pipelines are written down, too (lines `spv ...`) |
 | `the corners of a geometry or tessellation shader are gathered in a block` | a shader was rewritten before the compiler got it |
 | `the phone's shader compiler ended with signal 11 at a graphics pipeline` | and the program went on; what this pipeline draws is missing. The lines `spv ...` after it are the shaders |
 | `worker ... ended by signal 11` | the driver crashed |

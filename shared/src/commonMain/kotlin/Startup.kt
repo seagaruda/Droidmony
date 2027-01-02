@@ -39,10 +39,12 @@ class Startup {
         awaited.find(e)?.let { wanted += it.groupValues[1]; return }
         if ("All boot events are fired" in e) { up = true; return }
         mark.find(e)?.let { val n = it.groupValues[1]; reached += n; if (n == "lockscreen.ready" || n == "launcher.ready") up = true; return }
-        val x = ended.find(e) ?: return; val (n, how, k) = x.destructured; if (up || n !in vital || how == "code" && k == "0" || how == "signal" && k == "15") return
+        val x = ended.find(e) ?: return; val (n, how, k) = x.destructured; if (up || n !in vital || how == "signal" && k == "15") return
+        // Code 0 is an ordinary end, but not of the one that draws: that has hung, and HarmonyOS' watchdog has ended it. It may get along yet, so it is the reason only if all of HarmonyOS ends (over)
+        val hung = how == "code" && k == "0"; if (hung && n != "render_service") return
         val line = "$n: $how $k"; val killed = how == "signal" && k == "9"; val c = (if (killed) shot else own).let { m -> ((m[n] ?: 0) + 1).also { m[n] = it } }; val f = Fault(if (killed) Fault.Kind.KILLED else Fault.Kind.CRASH, n, "$how $k", listOf(line))
         // init itself ends the others when one of them has ended, so being killed counts only where none ended by itself
-        if (!killed) last = f; if (fault == null && (if (killed) c >= 3 && own.isEmpty() else c >= 2)) fault = f
+        if (!killed) last = f; if (fault == null && !hung && (if (killed) c >= 3 && own.isEmpty() else c >= 2)) fault = f
     }
     /** What the GPU driver has written in this start. */
     fun driver(log: String) { if (up || fault != null) return; val l = log.lines().firstOrNull { unknown.containsMatchIn(it) } ?: return; fault = Fault(Fault.Kind.GPU, "render_service", "", listOf(l.trim())) }

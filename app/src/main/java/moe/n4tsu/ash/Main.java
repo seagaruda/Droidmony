@@ -278,6 +278,7 @@ public class Main extends Activity implements SurfaceHolder.Callback, View.OnTou
     return false;
   }
   void syncBackground() {
+    beat();
     h.removeCallbacks(bgApply);
     if (seen || homeSeen) h.post(bgApply);
     else h.postDelayed(bgApply, 250L);
@@ -531,10 +532,13 @@ public class Main extends Activity implements SurfaceHolder.Callback, View.OnTou
     // the setup guide without the pages of Huawei's anti-theft lock and recovery keys, at the owner's wish: they ask Huawei's own trusted apps, which this system does not have (README, "Setup guide")
     f = new File(root, "sys_prod/etc/oobe"); if (f.getParentFile().isDirectory()) f.mkdirs(); if (f.isDirectory()) put(new File(f, "oobe_page.json"), "[{\"key\":\"activation_lock\",\"action\":\"delete\"},{\"key\":\"activation_lock_fail\",\"action\":\"delete\"},{\"key\":\"recover_key\",\"action\":\"delete\"},{\"key\":\"recovery_key_cloud\",\"action\":\"delete\"}]\n"); }
   /** The runtime's helper, and the number it writes when it is ready; it says in its log why it ended if it does. */
-  void helper() throws Exception { File said = new File(base, "run/d.log"), at = new File(base, "run/arena"); at.delete(); helper = run(said, rt, "-d", root.getPath()); long m = 0;
+  void helper() throws Exception { File said = new File(base, "run/d.log"), at = new File(base, "run/arena"); at.delete(); helper = run(said, rt, "-d", root.getPath()); heart(helper); long m = 0;
     while (true) { boolean up = helper.isAlive(); byte[] b = new byte[8]; if (at.length() >= 8) try (RandomAccessFile a = new RandomAccessFile(at, "r")) { a.readFully(b); } m = java.nio.ByteBuffer.wrap(b).order(java.nio.ByteOrder.LITTLE_ENDIAN).getLong(); if (up && m != 0) break; if (!up) throw new IOException((Store.read(said).trim() + "\nlibmsh.so: exit " + helper.exitValue()).trim()); Thread.sleep(20); }
     prepareVkCache();
     listen(m); }
+  /** Tells the helper twice a second that the app runs, and whether somebody looks at it: HarmonyOS rests while the phone has stopped the app (runtime/rest.cc). */
+  static void heart(java.lang.Process p) { Thread t = new Thread(() -> { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_DISPLAY); try (OutputStream o = p.getOutputStream()) { while (p.isAlive()) { o.write(inFront() || homeSeen ? 1 : 0); o.flush(); synchronized (pulse) { pulse.wait(500); } } } catch (IOException | InterruptedException e) { } }, "msh-heart"); t.setDaemon(true); t.start(); }
+  static final Object pulse = new Object(); static void beat() { synchronized (pulse) { pulse.notifyAll(); } }
   /** For tests: a command in run/cmd (only this app and "run-as" can write there) is run inside HarmonyOS, its output goes to run/cmd.out. */
   void command() throws Exception { File f = new File(base, "run/cmd"); if (!f.exists()) return; String c = new String(java.nio.file.Files.readAllBytes(f.toPath())); f.delete(); File o = new File(base, "run/cmd.tmp"); java.lang.Process p = run(o, rt, root.getPath(), "/system/bin/sh", "sh", "-c", c); if (!p.waitFor(20, java.util.concurrent.TimeUnit.SECONDS)) p.destroyForcibly(); o.renameTo(new File(base, "run/cmd.out")); }
   /** Everything of HarmonyOS that still runs: the programs of the runtime, which belong to this app and call themselves "msh", or are the app's own libmsh.so (init, helper); Fleet.runtimeRoot tells them. */
