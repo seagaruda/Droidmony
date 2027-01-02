@@ -465,13 +465,6 @@ static void before(Wire&, ADestroyShaderModule& a) {
     std::lock_guard guard(shaderLock);
     if (auto it = shaders.find(a.shaderModule); it != shaders.end()) { shadersKept -= it->second.code.size(); shaders.erase(it); }
 }
-template<class Stage> static void unmade(const char* what, int64_t r, uint32_t n, const Stage* s) {
-    static std::atomic<unsigned> said;
-    if (said++ >= 40) return;
-    std::lock_guard guard(shaderLock);
-    WARN("%s pipeline NOT made (%lld)", what, (long long)r);
-    for (uint32_t i = 0; i < n; i++) if (auto it = shaders.find(s[i].module); it != shaders.end()) WARN("  stage %x: %s", s[i].stage, it->second.names.c_str());
-}
 static void before(Wire&, ACreateShaderModule& a) {
     if (configOf(a.device).vendorID != huawei) return;
     auto* c = const_cast<VkShaderModuleCreateInfo*>(a.pCreateInfo);
@@ -492,6 +485,17 @@ static void before(Wire&, ACreateShaderModule& a) {
 }
 
 #include "net.h"
+template<class Stage> static void unmade(const char* what, int64_t r, uint32_t n, const Stage* s) {
+    static std::atomic<unsigned> said;
+    const unsigned number = ++said;
+    if (number > 40) return;
+    std::lock_guard guard(shaderLock);
+    WARN("%s pipeline NOT made (%lld)", what, (long long)r);
+    for (uint32_t i = 0; i < n; i++) if (auto it = shaders.find(s[i].module); it != shaders.end()) {
+        WARN("  stage %x: %s", s[i].stage, it->second.names.c_str());
+        if (number <= 3) net::write64(100 + number, s[i].stage, it->second.code); // what it is that the driver does not take
+    }
+}
 // What the compiler died of: the shaders of a pipeline with their constants
 static std::set<size_t> deadly; // under shaderLock
 template<class Stage> static size_t printOf(uint32_t n, const Stage* s) {

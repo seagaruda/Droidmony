@@ -1106,6 +1106,21 @@
  };
  
  struct tu_env {
+--- a/src/gallium/drivers/zink/nir_to_spirv/nir_to_spirv.c
++++ b/src/gallium/drivers/zink/nir_to_spirv/nir_to_spirv.c
+@@ -5174,8 +5174,11 @@
+    }
+ 
+    if (s->info.stage < MESA_SHADER_GEOMETRY) {
++      /* a vertex shader reads attributes, and its eighth has the same bit: HUAWEI's
++       * compiler refuses a shader that names ShaderLayer without using it
++       */
+       if (s->info.outputs_written & VARYING_BIT_LAYER ||
+-          s->info.inputs_read & VARYING_BIT_LAYER) {
++          (s->info.stage != MESA_SHADER_VERTEX && s->info.inputs_read & VARYING_BIT_LAYER)) {
+          emit_shader_layer_cap(&ctx.builder, sinfo);
+       }
+    } else if (s->info.stage == MESA_SHADER_FRAGMENT) {
 --- a/src/gallium/drivers/zink/zink_compiler.c
 +++ b/src/gallium/drivers/zink/zink_compiler.c
 @@ -107,6 +107,8 @@
